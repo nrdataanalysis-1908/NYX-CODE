@@ -124,5 +124,27 @@ def test_called_function_side_effects_remain_runtime_checked():
         'change_value()\n'
         'print(value + 1)'
     )
-    with pytest.raises(RuntimeNyxError, match="numeric operands"):
+    with pytest.raises(RuntimeNyxError, match="numeric operands") as error:
         execute(source)
+    assert type(error.value) is RuntimeNyxError
+
+
+def test_uninvoked_function_list_mutation_does_not_change_enclosing_inference():
+    source = (
+        'let values = [1, 2]\n'
+        'fn add_text() { append(values, "text") }\n'
+        'print(sum(values))'
+    )
+    assert execute(source) == [3]
+
+
+def test_called_function_list_mutation_remains_runtime_checked():
+    source = (
+        'let values = [1, 2]\n'
+        'fn add_text() { append(values, "text") }\n'
+        'add_text()\n'
+        'sum(values)'
+    )
+    with pytest.raises(RuntimeNyxError, match="only numeric values") as error:
+        execute(source)
+    assert type(error.value) is RuntimeNyxError
