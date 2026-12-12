@@ -110,8 +110,8 @@ def test_list_reassignment_preserves_union_element_validation():
 
 def test_uninvoked_function_does_not_change_enclosing_variable_inference():
     source = (
-        'let value = 1\\n'
-        'fn change_value() { value = "text" }\\n'
+        'let value = 1\n'
+        'fn change_value() { value = "text" }\n'
         'print(value + 1)'
     )
     assert execute(source) == [2]
@@ -119,9 +119,9 @@ def test_uninvoked_function_does_not_change_enclosing_variable_inference():
 
 def test_called_function_side_effects_remain_runtime_checked():
     source = (
-        'let value = 1\\n'
-        'fn change_value() { value = "text" }\\n'
-        'change_value()\\n'
+        'let value = 1\n'
+        'fn change_value() { value = "text" }\n'
+        'change_value()\n'
         'print(value + 1)'
     )
     with pytest.raises(RuntimeNyxError, match="numeric operands"):
