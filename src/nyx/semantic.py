@@ -151,7 +151,13 @@ class SemanticAnalyzer:
                 TypeInfo("Function", arity=len(statement.parameters),
                          callable_name=statement.name.lexeme),
             )
-            self.function_closures.append(tuple(self.scopes))
+            # Analyze the function body in an isolated abstract state.
+            # Its assignments and mutations happen only if the function is
+            # called; analyzing its declaration must not alter the enclosing
+            # program's inferred types.
+            enclosing_scopes = tuple(self.scopes)
+            enclosing_state = [scope.copy() for scope in enclosing_scopes]
+            self.function_closures.append(enclosing_scopes)
             self.scopes.append({
                 parameter.lexeme: UNKNOWN
                 for parameter in statement.parameters
@@ -163,6 +169,9 @@ class SemanticAnalyzer:
                 self.function_depth -= 1
                 self.scopes.pop()
                 self.function_closures.pop()
+                for scope, state in zip(enclosing_scopes, enclosing_state):
+                    scope.clear()
+                    scope.update(state)
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
