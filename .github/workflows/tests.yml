@@ -2,7 +2,7 @@ name: NYX test suite
 
 on:
   push:
-    branches: [main, nrdataanalysis-1908-patch-1]
+    branches: [main, nrdataanalysis-1908-patch-1, fix/nyx-08-function-analysis-isolation]
   pull_request:
     branches: [main]
 
