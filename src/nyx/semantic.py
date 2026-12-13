@@ -216,7 +216,10 @@ class SemanticAnalyzer:
             for declaration, closure_scopes in self.deferred_functions:
                 if declaration is statement:
                     function = closure_scopes[-1].get(statement.name.lexeme)
-                    if function is not None:
+                    if (
+                        function is not None
+                        and statement.name.lexeme not in self.scopes[-1]
+                    ):
                         self._declare(statement.name, function)
                     return
         if isinstance(statement, LetStatement):
