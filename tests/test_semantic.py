@@ -589,6 +589,16 @@ def test_nested_function_return_mismatch_reaches_enclosing_call_site():
         execute(source)
 
 
+def test_nested_function_declared_in_top_level_block_survives_recheck():
+    source = (
+        'if (true) {\n'
+        '  fn answer() { return 41 }\n'
+        '  print(answer() + 1)\n'
+        '}'
+    )
+    assert execute(source) == [42]
+
+
 def test_converged_function_return_updates_binding_inside_for_body():
     source = (
         'fn answer() { return 41 }\n'
