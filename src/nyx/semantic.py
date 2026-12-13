@@ -402,6 +402,8 @@ class SemanticAnalyzer:
         kind = operator.type
 
         if kind in (TokenType.AND, TokenType.OR):
+            if left == NEVER:
+                return NEVER
             self._require_boolean(left, operator)
             constant = self._constant_boolean(expression.left)
             if (kind == TokenType.AND and constant is False) or (
@@ -409,6 +411,8 @@ class SemanticAnalyzer:
             ):
                 return BOOLEAN
             right = self._infer(expression.right)
+            if right == NEVER:
+                return NEVER
             self._require_boolean(right, operator)
             return BOOLEAN
 
@@ -446,6 +450,8 @@ class SemanticAnalyzer:
 
     def _infer_call(self, expression):
         callee_type = self._infer(expression.callee)
+        if callee_type == NEVER:
+            return NEVER
 
         # Match runtime evaluation order: validate callability and arity
         # before evaluating arguments, since invalid calls never evaluate them.
@@ -460,6 +466,8 @@ class SemanticAnalyzer:
                 )
 
         argument_types = [self._infer(arg) for arg in expression.arguments]
+        if NEVER in argument_types:
+            return NEVER
         if callee_type == UNKNOWN:
             return UNKNOWN
 
