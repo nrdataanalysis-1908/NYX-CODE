@@ -235,3 +235,53 @@ def test_nested_closure_forward_reference_uses_final_captured_type():
     )
     with pytest.raises(SemanticError, match="numeric operands"):
         execute(source)
+
+
+def test_function_return_type_is_propagated_to_call_sites():
+    source = (
+        'fn answer() { return 41 }\\n'
+        'print(answer() + 1)'
+    )
+    assert execute(source) == [42]
+
+
+def test_function_return_type_rejects_invalid_arithmetic_at_call_site():
+    source = (
+        'fn label() { return "NYX" }\\n'
+        'print(label() + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_multiple_return_paths_are_unioned_conservatively():
+    source = (
+        'fn choose(flag) {\\n'
+        '  if (flag) { return 1 } else { return "one" }\\n'
+        '}\\n'
+        'print(choose(true) + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_function_with_possible_fallthrough_includes_null_return_type():
+    source = (
+        'fn maybe(flag) {\\n'
+        '  if (flag) { return 1 }\\n'
+        '}\\n'
+        'print(maybe(true) + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_nested_function_return_types_do_not_leak_into_outer_function():
+    source = (
+        'fn outer() {\\n'
+        '  fn inner() { return "text" }\\n'
+        '  return 10\\n'
+        '}\\n'
+        'print(outer() + 1)'
+    )
+    assert execute(source) == [11]
