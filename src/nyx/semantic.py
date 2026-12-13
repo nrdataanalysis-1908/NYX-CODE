@@ -108,6 +108,7 @@ class SemanticAnalyzer:
         self.deferred_functions = []
         self._rechecking_deferred = False
         self.return_type_stack = []
+        self.block_scopes = {}
 
     def analyze(self, statements):
         # Each call analyzes an independent program. Reset all mutable analysis
@@ -120,6 +121,7 @@ class SemanticAnalyzer:
         self.deferred_functions = []
         self._rechecking_deferred = False
         self.return_type_stack = []
+        self.block_scopes = {}
         global_scope = self.scopes[0]
 
         for statement in statements:
@@ -249,7 +251,9 @@ class SemanticAnalyzer:
         elif isinstance(statement, (PrintStatement, ExpressionStatement)):
             self._infer(statement.expression)
         elif isinstance(statement, BlockStatement):
-            self.scopes.append({})
+            block_scope = self.block_scopes.setdefault(id(statement), {})
+            block_scope.clear()
+            self.scopes.append(block_scope)
             try:
                 for child in statement.statements:
                     self._recheck_statement(child)
