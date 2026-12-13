@@ -114,6 +114,7 @@ class SemanticAnalyzer:
         self.deferred_functions = []
         self._rechecking_deferred = False
         self.return_type_stack = []
+        global_scope = self.scopes[0]
 
         for statement in statements:
             self._statement(statement)
@@ -175,6 +176,7 @@ class SemanticAnalyzer:
 
             # Top-level expression statements are revisited after function
             # return types converge, so call-site checks see final signatures.
+            self.scopes = [global_scope]
             for statement in statements:
                 if isinstance(statement, (PrintStatement, ExpressionStatement)):
                     self._infer(
