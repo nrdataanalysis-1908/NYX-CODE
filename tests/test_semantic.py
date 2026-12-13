@@ -417,3 +417,28 @@ def test_never_propagates_through_recursive_call_arguments():
         'print(spin() + 1)'
     )
     SemanticAnalyzer().analyze(parse_program(source))
+
+
+def test_never_stops_binary_operand_analysis_in_evaluation_order():
+    source = (
+        'fn spin() { return spin() }\n'
+        'print(spin() + missing)'
+    )
+    SemanticAnalyzer().analyze(parse_program(source))
+
+
+def test_never_stops_call_argument_analysis_in_evaluation_order():
+    source = (
+        'fn spin() { return spin() }\n'
+        'fn consume(first, second) { return first }\n'
+        'print(consume(spin(), missing))'
+    )
+    SemanticAnalyzer().analyze(parse_program(source))
+
+
+def test_never_stops_list_element_analysis_in_evaluation_order():
+    source = (
+        'fn spin() { return spin() }\n'
+        'let values = [spin(), missing]'
+    )
+    SemanticAnalyzer().analyze(parse_program(source))
