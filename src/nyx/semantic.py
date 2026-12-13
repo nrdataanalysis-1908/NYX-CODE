@@ -210,8 +210,15 @@ class SemanticAnalyzer:
     def _recheck_statement(self, statement):
         """Revisit statements after deferred function return types converge."""
         if isinstance(statement, FunctionStatement):
-            # Function bodies are rechecked by the deferred-function solver.
-            return
+            # Restore the function binding into the reconstructed block scope.
+            # The deferred solver retains the original closure dictionary, but
+            # top-level rechecking creates fresh block dictionaries.
+            for declaration, closure_scopes in self.deferred_functions:
+                if declaration is statement:
+                    function = closure_scopes[-1].get(statement.name.lexeme)
+                    if function is not None:
+                        self._declare(statement.name, function)
+                    return
         if isinstance(statement, LetStatement):
             inferred = self._infer(statement.initializer)
             if len(self.scopes) == 1 and statement.name.lexeme in self.scopes[0]:
