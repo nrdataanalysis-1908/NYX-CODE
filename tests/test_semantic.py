@@ -535,3 +535,43 @@ def test_converged_function_return_mismatch_is_checked_through_local_binding():
     )
     with pytest.raises(SemanticError, match="numeric operands"):
         execute(source)
+
+
+def test_converged_function_return_mismatch_is_checked_inside_while_body():
+    source = (
+        'fn label() { return "text" }\\n'
+        'while (false) { print(label() + 1) }'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_converged_function_return_mismatch_is_checked_inside_for_body():
+    source = (
+        'fn label() { return "text" }\\n'
+        'for item in [1] { print(label() + 1) }'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_converged_function_return_updates_binding_inside_while_body():
+    source = (
+        'fn answer() { return 41 }\\n'
+        'while (false) {\\n'
+        '  let value = answer()\\n'
+        '  print(value + 1)\\n'
+        '}'
+    )
+    assert execute(source) == []
+
+
+def test_converged_function_return_updates_binding_inside_for_body():
+    source = (
+        'fn answer() { return 41 }\\n'
+        'for item in [1] {\\n'
+        '  let value = answer()\\n'
+        '  print(value + 1)\\n'
+        '}'
+    )
+    assert execute(source) == [42]
