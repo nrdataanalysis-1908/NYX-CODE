@@ -33,8 +33,11 @@ LIST_UNKNOWN = TypeInfo("List", element=UNKNOWN)
 
 
 def _union(types):
+    items = tuple(types)
+    if not items:
+        return UNKNOWN
     flattened = set()
-    for item in types:
+    for item in items:
         if item == NEVER:
             continue
         if item == UNKNOWN:
@@ -127,6 +130,18 @@ class SemanticAnalyzer:
         # forward-declared bindings now carry their inferred types.
         self._rechecking_deferred = True
         try:
+            # Clear provisional signatures before solving the dependency
+            # graph. This makes recursive edges bottom (Never) for the first
+            # pass, while genuinely dynamic returns are rediscovered as
+            # Unknown from their function bodies.
+            for declaration, closure_scopes in self.deferred_functions:
+                function = closure_scopes[-1].get(declaration.name.lexeme)
+                if function is not None and function.name == "Function":
+                    closure_scopes[-1][declaration.name.lexeme] = TypeInfo(
+                        "Function", arity=function.arity,
+                        callable_name=function.callable_name,
+                    )
+
             # Return types form a finite union lattice. Revisit declarations
             # until a complete pass produces no changes, allowing chains of
             # calls to settle independently of declaration order.
