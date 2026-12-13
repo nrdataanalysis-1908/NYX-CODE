@@ -589,6 +589,28 @@ def test_nested_function_return_mismatch_reaches_enclosing_call_site():
         execute(source)
 
 
+def test_nested_function_return_mismatch_survives_while_recheck():
+    source = (
+        'while (false) {\n'
+        '  fn label() { return "text" }\n'
+        '  print(label() + 1)\n'
+        '}'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_nested_function_return_mismatch_survives_for_recheck():
+    source = (
+        'for (let item in [1]) {\n'
+        '  fn label() { return "text" }\n'
+        '  print(label() + 1)\n'
+        '}'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
 def test_nested_function_captures_block_binding_after_recheck():
     source = (
         'if (true) {\n'
