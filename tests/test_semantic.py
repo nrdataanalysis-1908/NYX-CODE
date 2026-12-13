@@ -182,11 +182,11 @@ def test_semantic_analyzer_reuse_recovers_after_failed_analysis():
 
 def test_nested_function_captures_its_enclosing_local_scope():
     source = (
-        'fn outer() {\\n'
-        '  let value = 42\\n'
-        '  fn inner() { return value }\\n'
-        '  print(inner())\\n'
-        '}\\n'
+        'fn outer() {\n'
+        '  let value = 42\n'
+        '  fn inner() { return value }\n'
+        '  print(inner())\n'
+        '}\n'
         'outer()'
     )
     assert execute(source) == [42]
@@ -194,12 +194,12 @@ def test_nested_function_captures_its_enclosing_local_scope():
 
 def test_nested_function_resolves_shadowed_name_from_nearest_scope():
     source = (
-        'let value = 1\\n'
-        'fn outer() {\\n'
-        '  let value = "inner"\\n'
-        '  fn inner() { return value }\\n'
-        '  print(inner())\\n'
-        '}\\n'
+        'let value = 1\n'
+        'fn outer() {\n'
+        '  let value = "inner"\n'
+        '  fn inner() { return value }\n'
+        '  print(inner())\n'
+        '}\n'
         'outer()'
     )
     assert execute(source) == ["inner"]
@@ -207,8 +207,8 @@ def test_nested_function_resolves_shadowed_name_from_nearest_scope():
 
 def test_forward_reference_type_mismatch_remains_runtime_checked():
     source = (
-        'fn calculate() { return later + 1 }\\n'
-        'let later = "text"\\n'
+        'fn calculate() { return later + 1 }\n'
+        'let later = "text"\n'
         'print(calculate())'
     )
     with pytest.raises(RuntimeNyxError, match="numeric operands"):
