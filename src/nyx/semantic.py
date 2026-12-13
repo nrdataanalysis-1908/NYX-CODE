@@ -27,6 +27,7 @@ STRING = TypeInfo("String")
 BOOLEAN = TypeInfo("Boolean")
 NULL = TypeInfo("Null")
 UNKNOWN = TypeInfo("Unknown")
+NEVER = TypeInfo("Never")
 FUNCTION = TypeInfo("Function")
 LIST_UNKNOWN = TypeInfo("List", element=UNKNOWN)
 
@@ -34,6 +35,8 @@ LIST_UNKNOWN = TypeInfo("List", element=UNKNOWN)
 def _union(types):
     flattened = set()
     for item in types:
+        if item == NEVER:
+            continue
         if item == UNKNOWN:
             return UNKNOWN
         if item.name == "Union":
@@ -41,7 +44,7 @@ def _union(types):
         else:
             flattened.add(item)
     if not flattened:
-        return UNKNOWN
+        return NEVER
     if len(flattened) == 1:
         return next(iter(flattened))
     if all(item.name == "List" for item in flattened):
@@ -459,7 +462,11 @@ class SemanticAnalyzer:
             if list_type.name == "List" and list_type.element:
                 return list_type.element
             return UNKNOWN
-        return callee_type.return_type or UNKNOWN
+        if callee_type.return_type is not None:
+            return callee_type.return_type
+        # A declared user function whose body has not yielded a return type
+        # yet is the bottom element during recursive inference, not Unknown.
+        return NEVER
 
     def _function_return_type(self, body, return_types):
         if not return_types:
@@ -483,7 +490,7 @@ class SemanticAnalyzer:
         return False
 
     def _require_numeric(self, type_info, token, comparison=False):
-        if type_info != UNKNOWN and not _is_numeric(type_info):
+        if type_info not in (UNKNOWN, NEVER) and not _is_numeric(type_info):
             message = (
                 "Comparison operators require numeric operands."
                 if comparison else
@@ -492,18 +499,18 @@ class SemanticAnalyzer:
             self._error(token, message)
 
     def _require_boolean(self, type_info, token):
-        if type_info not in (BOOLEAN, UNKNOWN):
+        if type_info not in (BOOLEAN, UNKNOWN, NEVER):
             self._error(
                 token,
                 "Conditions and logical operators require boolean operands.",
             )
 
     def _require_integer(self, type_info, token):
-        if type_info not in (INTEGER, UNKNOWN):
+        if type_info not in (INTEGER, UNKNOWN, NEVER):
             self._error(token, "List indices must be Integer values.")
 
     def _require_list(self, type_info, token, message):
-        if type_info not in (UNKNOWN,) and type_info.name != "List":
+        if type_info not in (UNKNOWN, NEVER) and type_info.name != "List":
             self._error(token, message)
 
     def _invalidate_list_element_types(self):
