@@ -252,7 +252,13 @@ class SemanticAnalyzer:
             self._infer(statement.expression)
         elif isinstance(statement, BlockStatement):
             block_scope = self.block_scopes.setdefault(id(statement), {})
+            preserved_functions = {
+                name: type_info
+                for name, type_info in block_scope.items()
+                if type_info.name == "Function"
+            }
             block_scope.clear()
+            block_scope.update(preserved_functions)
             self.scopes.append(block_scope)
             try:
                 for child in statement.statements:
