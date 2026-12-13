@@ -207,8 +207,8 @@ def test_nested_function_resolves_shadowed_name_from_nearest_scope():
 
 def test_forward_reference_type_mismatch_is_detected_after_declarations():
     source = (
-        'fn calculate() { return later + 1 }\\n'
-        'let later = "text"\\n'
+        'fn calculate() { return later + 1 }\n'
+        'let later = "text"\n'
         'print(calculate())'
     )
     with pytest.raises(SemanticError, match="numeric operands"):
@@ -217,8 +217,8 @@ def test_forward_reference_type_mismatch_is_detected_after_declarations():
 
 def test_forward_reference_with_numeric_type_passes_deferred_analysis():
     source = (
-        'fn calculate() { return later + 1 }\\n'
-        'let later = 41\\n'
+        'fn calculate() { return later + 1 }\n'
+        'let later = 41\n'
         'print(calculate())'
     )
     assert execute(source) == [42]
@@ -226,11 +226,11 @@ def test_forward_reference_with_numeric_type_passes_deferred_analysis():
 
 def test_nested_closure_forward_reference_uses_final_captured_type():
     source = (
-        'fn outer() {\\n'
-        '  fn inner() { return later + 1 }\\n'
-        '  let later = "text"\\n'
-        '  print(inner())\\n'
-        '}\\n'
+        'fn outer() {\n'
+        '  fn inner() { return later + 1 }\n'
+        '  let later = "text"\n'
+        '  print(inner())\n'
+        '}\n'
         'outer()'
     )
     with pytest.raises(SemanticError, match="numeric operands"):
