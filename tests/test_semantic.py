@@ -507,7 +507,7 @@ def test_conditional_return_inside_endless_loop_excludes_fallthrough_null():
 
 def test_converged_function_return_mismatch_is_checked_inside_if_branch():
     source = (
-        'fn label() { return "text" }\\n'
+        'fn label() { return "text" }\n'
         'if (true) { print(label() + 1) }'
     )
     with pytest.raises(SemanticError, match="numeric operands"):
@@ -516,10 +516,10 @@ def test_converged_function_return_mismatch_is_checked_inside_if_branch():
 
 def test_converged_function_return_updates_local_binding_inside_block():
     source = (
-        'fn answer() { return 41 }\\n'
-        'if (true) {\\n'
-        '  let value = answer()\\n'
-        '  print(value + 1)\\n'
+        'fn answer() { return 41 }\n'
+        'if (true) {\n'
+        '  let value = answer()\n'
+        '  print(value + 1)\n'
         '}'
     )
     assert execute(source) == [42]
@@ -527,10 +527,10 @@ def test_converged_function_return_updates_local_binding_inside_block():
 
 def test_converged_function_return_mismatch_is_checked_through_local_binding():
     source = (
-        'fn label() { return "text" }\\n'
-        'if (true) {\\n'
-        '  let value = label()\\n'
-        '  print(value + 1)\\n'
+        'fn label() { return "text" }\n'
+        'if (true) {\n'
+        '  let value = label()\n'
+        '  print(value + 1)\n'
         '}'
     )
     with pytest.raises(SemanticError, match="numeric operands"):
