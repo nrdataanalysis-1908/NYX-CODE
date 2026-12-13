@@ -549,7 +549,7 @@ def test_converged_function_return_mismatch_is_checked_inside_while_body():
 def test_converged_function_return_mismatch_is_checked_inside_for_body():
     source = (
         'fn label() { return "text" }\n'
-        'for item in [1] { print(label() + 1) }'
+        'for (let item in [1]) { print(label() + 1) }'
     )
     with pytest.raises(SemanticError, match="numeric operands"):
         execute(source)
@@ -569,7 +569,7 @@ def test_converged_function_return_updates_binding_inside_while_body():
 def test_converged_function_return_updates_binding_inside_for_body():
     source = (
         'fn answer() { return 41 }\n'
-        'for item in [1] {\n'
+        'for (let item in [1]) {\n'
         '  let value = answer()\n'
         '  print(value + 1)\n'
         '}'
