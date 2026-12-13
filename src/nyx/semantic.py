@@ -364,9 +364,12 @@ class SemanticAnalyzer:
         elif isinstance(expression, Variable):
             return self._resolve(expression.name)
         elif isinstance(expression, ListLiteral):
-            element_types = [self._infer(item) for item in expression.elements]
-            if NEVER in element_types:
-                return NEVER
+            element_types = []
+            for item in expression.elements:
+                item_type = self._infer(item)
+                if item_type == NEVER:
+                    return NEVER
+                element_types.append(item_type)
             return TypeInfo(
                 "List",
                 element=_union(element_types),
@@ -384,7 +387,11 @@ class SemanticAnalyzer:
             return self._infer_binary(expression)
         elif isinstance(expression, Index):
             target_type = self._infer(expression.object)
+            if target_type == NEVER:
+                return NEVER
             index_type = self._infer(expression.index)
+            if index_type == NEVER:
+                return NEVER
             self._require_list(target_type, expression.bracket, "Indexing requires a List value.")
             self._require_integer(index_type, expression.bracket)
             if NEVER in (target_type, index_type):
@@ -416,8 +423,10 @@ class SemanticAnalyzer:
             self._require_boolean(right, operator)
             return BOOLEAN
 
+        if left == NEVER:
+            return NEVER
         right = self._infer(expression.right)
-        if NEVER in (left, right):
+        if right == NEVER:
             return NEVER
         if kind in (
             TokenType.PLUS, TokenType.MINUS, TokenType.STAR,
@@ -465,9 +474,12 @@ class SemanticAnalyzer:
                     f"{callee_type.arity} argument(s), got {len(expression.arguments)}.",
                 )
 
-        argument_types = [self._infer(arg) for arg in expression.arguments]
-        if NEVER in argument_types:
-            return NEVER
+        argument_types = []
+        for argument in expression.arguments:
+            argument_type = self._infer(argument)
+            if argument_type == NEVER:
+                return NEVER
+            argument_types.append(argument_type)
         if callee_type == UNKNOWN:
             return UNKNOWN
 
