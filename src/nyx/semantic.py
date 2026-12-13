@@ -319,6 +319,11 @@ class SemanticAnalyzer:
             try:
                 for child in statement.statements:
                     self._statement(child)
+                    # A guaranteed return terminates this block at runtime.
+                    # Do not let unreachable statements contaminate inferred
+                    # return unions or produce diagnostics for dead code.
+                    if self._always_returns(child):
+                        break
             finally:
                 self.scopes.pop()
         elif isinstance(statement, IfStatement):
