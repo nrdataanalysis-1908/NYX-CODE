@@ -192,21 +192,11 @@ class SemanticAnalyzer:
                 if current_types == previous_types:
                     break
 
-            # Top-level expression statements are revisited after function
-            # return types converge, so call-site checks see final signatures.
+            # Revisit the complete top-level control-flow tree after function
+            # return types converge, so nested call sites also see final signatures.
             self.scopes = [global_scope]
             for statement in statements:
-                if isinstance(statement, LetStatement):
-                    global_scope[statement.name.lexeme] = self._infer(
-                        statement.initializer
-                    )
-                elif isinstance(statement, AssignStatement):
-                    self._assign(
-                        statement.name,
-                        self._infer(statement.value),
-                    )
-                elif isinstance(statement, (PrintStatement, ExpressionStatement)):
-                    self._infer(statement.expression)
+                self._recheck_statement(statement)
         finally:
             self._rechecking_deferred = False
             self.scopes = [{}]
@@ -216,6 +206,72 @@ class SemanticAnalyzer:
                 token.lexeme in scope for scope in closure_scopes
             ):
                 self._error(token, f"Undefined variable '{token.lexeme}'.")
+
+    def _recheck_statement(self, statement):
+        """Revisit statements after deferred function return types converge."""
+        if isinstance(statement, FunctionStatement):
+            # Function bodies are rechecked by the deferred-function solver.
+            return
+        if isinstance(statement, LetStatement):
+            inferred = self._infer(statement.initializer)
+            if len(self.scopes) == 1 and statement.name.lexeme in self.scopes[0]:
+                self.scopes[0][statement.name.lexeme] = inferred
+            else:
+                self._declare(statement.name, inferred)
+        elif isinstance(statement, AssignStatement):
+            self._assign(statement.name, self._infer(statement.value))
+        elif isinstance(statement, ReturnStatement):
+            if statement.value is not None:
+                self._infer(statement.value)
+        elif isinstance(statement, IndexAssign):
+            target_type = self._infer(statement.object)
+            index_type = self._infer(statement.index)
+            self._require_list(
+                target_type, statement.bracket,
+                "Indexed assignment requires a List value.",
+            )
+            self._require_integer(index_type, statement.bracket)
+            self._infer(statement.value)
+            self._invalidate_list_element_types()
+        elif isinstance(statement, (PrintStatement, ExpressionStatement)):
+            self._infer(statement.expression)
+        elif isinstance(statement, BlockStatement):
+            self.scopes.append({})
+            try:
+                for child in statement.statements:
+                    self._recheck_statement(child)
+                    if self._always_terminates(child):
+                        break
+            finally:
+                self.scopes.pop()
+        elif isinstance(statement, IfStatement):
+            self._require_boolean(
+                self._infer(statement.condition), statement.keyword
+            )
+            self._recheck_statement(statement.then_branch)
+            if statement.else_branch is not None:
+                self._recheck_statement(statement.else_branch)
+        elif isinstance(statement, WhileStatement):
+            self._require_boolean(
+                self._infer(statement.condition), statement.keyword
+            )
+            self._recheck_statement(statement.body)
+        elif isinstance(statement, ForStatement):
+            iterable_type = self._infer(statement.iterable)
+            self._require_list(
+                iterable_type, statement.keyword,
+                "The for loop requires a List iterable.",
+            )
+            element_type = (
+                iterable_type.element
+                if iterable_type.name == "List" and iterable_type.element
+                else UNKNOWN
+            )
+            self.scopes.append({statement.variable.lexeme: element_type})
+            try:
+                self._recheck_statement(statement.body)
+            finally:
+                self.scopes.pop()
 
     def _error(self, token, message):
         raise SemanticError(
