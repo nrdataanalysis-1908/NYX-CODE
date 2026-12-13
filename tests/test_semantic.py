@@ -718,3 +718,30 @@ def test_nested_closure_return_chain_converges_across_multiple_levels():
         'print(outer() + 1)'
     )
     assert execute(source) == [42]
+
+
+def test_nested_closure_captured_binding_updates_after_forward_return_convergence():
+    source = (
+        'fn outer() {\\n'
+        '  let value = later()\\n'
+        '  fn inner() { return value }\\n'
+        '  return inner()\\n'
+        '}\\n'
+        'fn later() { return 41 }\\n'
+        'print(outer() + 1)'
+    )
+    assert execute(source) == [42]
+
+
+def test_nested_closure_forward_capture_propagates_incompatible_type():
+    source = (
+        'fn outer() {\\n'
+        '  let value = later()\\n'
+        '  fn inner() { return value }\\n'
+        '  return inner()\\n'
+        '}\\n'
+        'fn later() { return "text" }\\n'
+        'print(outer() + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
