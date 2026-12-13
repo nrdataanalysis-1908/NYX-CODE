@@ -140,7 +140,7 @@ class SemanticAnalyzer:
                     )
                     function_scope = closure_scopes[-1]
                     current = function_scope[declaration.name.lexeme]
-                    function_scope[declaration.name.lexeme] = TypeInfo(
+                    updated_function = TypeInfo(
                         "Function", arity=current.arity,
                         callable_name=current.callable_name,
                         return_type=inferred_return,
@@ -152,6 +152,7 @@ class SemanticAnalyzer:
                     for scope, state in zip(closure_scopes, enclosing_state):
                         scope.clear()
                         scope.update(state)
+                    closure_scopes[-1][declaration.name.lexeme] = updated_function
         finally:
             self._rechecking_deferred = False
             self.scopes = [{}]
@@ -227,7 +228,7 @@ class SemanticAnalyzer:
                     statement.body, self.return_type_stack[-1]
                 )
                 current = function_scope[statement.name.lexeme]
-                function_scope[statement.name.lexeme] = TypeInfo(
+                updated_function = TypeInfo(
                     "Function", arity=current.arity,
                     callable_name=current.callable_name,
                     return_type=inferred_return,
@@ -240,6 +241,7 @@ class SemanticAnalyzer:
                 for scope, state in zip(enclosing_scopes, enclosing_state):
                     scope.clear()
                     scope.update(state)
+                function_scope[statement.name.lexeme] = updated_function
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
