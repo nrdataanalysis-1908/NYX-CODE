@@ -285,3 +285,37 @@ def test_nested_function_return_types_do_not_leak_into_outer_function():
         'print(outer() + 1)'
     )
     assert execute(source) == [11]
+
+
+def test_chained_function_returns_converge_independent_of_declaration_order():
+    source = (
+        'fn first() { return second() }\n'
+        'fn second() { return third() }\n'
+        'fn third() { return 41 }\n'
+        'print(first() + 1)'
+    )
+    assert execute(source) == [42]
+
+
+def test_chained_function_return_type_mismatch_is_detected_at_top_level():
+    source = (
+        'fn first() { return second() }\n'
+        'fn second() { return third() }\n'
+        'fn third() { return "text" }\n'
+        'print(first() + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_recursive_function_return_remains_conservative():
+    source = (
+        'fn descend(value) {\n'
+        '  if (value == 0) { return 1 }\n'
+        '  return descend(value - 1)\n'
+        '}\n'
+        'print(descend(2) + 1)'
+    )
+    # Recursive return dependencies are not yet solved by the finite
+    # non-recursive propagation pass; runtime remains authoritative.
+    assert execute(source) == [2]
