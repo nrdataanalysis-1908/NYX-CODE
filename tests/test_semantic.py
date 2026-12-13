@@ -442,3 +442,35 @@ def test_never_stops_list_element_analysis_in_evaluation_order():
         'let values = [spin(), missing]'
     )
     SemanticAnalyzer().analyze(parse_program(source))
+
+
+def test_unreachable_return_does_not_contaminate_function_return_type():
+    source = (
+        'fn answer() {\n'
+        '  return 41\n'
+        '  return "unreachable"\n'
+        '}\n'
+        'print(answer() + 1)'
+    )
+    assert execute(source) == [42]
+
+
+def test_unreachable_statement_after_return_is_not_analyzed():
+    source = (
+        'fn answer() {\n'
+        '  return 41\n'
+        '  print(missing)\n'
+        '}\n'
+        'print(answer() + 1)'
+    )
+    assert execute(source) == [42]
+
+
+def test_if_with_two_returning_branches_guarantees_function_return():
+    source = (
+        'fn choose(flag) {\n'
+        '  if (flag) { return 41 } else { return 42 }\n'
+        '}\n'
+        'print(choose(true) + 1)'
+    )
+    assert execute(source) == [42]
