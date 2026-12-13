@@ -1,6 +1,6 @@
 import pytest
 
-from nyx import run
+from nyx import Lexer, Parser, SemanticAnalyzer, run
 from nyx.errors import RuntimeNyxError, SemanticError
 
 
@@ -157,3 +157,59 @@ def test_non_callable_expression_is_rejected_before_argument_analysis():
 def test_known_function_arity_is_checked_before_argument_analysis():
     with pytest.raises(SemanticError, match="expects 2 argument"):
         execute('fn combine(a, b) { return a + b }\ncombine(missing)')
+
+
+
+def parse_program(source):
+    return Parser(Lexer(source).scan_tokens()).parse()
+
+
+def test_semantic_analyzer_reuse_starts_with_fresh_scopes():
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(parse_program('let value = 10'))
+
+    with pytest.raises(SemanticError, match="Undefined variable 'value'"):
+        analyzer.analyze(parse_program('print(value)'))
+
+
+def test_semantic_analyzer_reuse_recovers_after_failed_analysis():
+    analyzer = SemanticAnalyzer()
+    with pytest.raises(SemanticError, match="Undefined variable 'missing'"):
+        analyzer.analyze(parse_program('fn broken() { return missing }'))
+
+    analyzer.analyze(parse_program('let missing = 10'))
+
+
+def test_nested_function_captures_its_enclosing_local_scope():
+    source = (
+        'fn outer() {\\n'
+        '  let value = 42\\n'
+        '  fn inner() { return value }\\n'
+        '  print(inner())\\n'
+        '}\\n'
+        'outer()'
+    )
+    assert execute(source) == [42]
+
+
+def test_nested_function_resolves_shadowed_name_from_nearest_scope():
+    source = (
+        'let value = 1\\n'
+        'fn outer() {\\n'
+        '  let value = "inner"\\n'
+        '  fn inner() { return value }\\n'
+        '  print(inner())\\n'
+        '}\\n'
+        'outer()'
+    )
+    assert execute(source) == ["inner"]
+
+
+def test_forward_reference_type_mismatch_remains_runtime_checked():
+    source = (
+        'fn calculate() { return later + 1 }\\n'
+        'let later = "text"\\n'
+        'print(calculate())'
+    )
+    with pytest.raises(RuntimeNyxError, match="numeric operands"):
+        execute(source)
