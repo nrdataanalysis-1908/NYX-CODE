@@ -319,3 +319,57 @@ def test_recursive_function_return_remains_conservative():
     # Recursive return dependencies are not yet solved by the finite
     # non-recursive propagation pass; runtime remains authoritative.
     assert execute(source) == [2]
+
+
+def test_direct_recursion_infers_return_type_from_base_case():
+    source = (
+        'fn descend(value) {\n'
+        '  if (value == 0) { return 41 }\n'
+        '  return descend(value - 1)\n'
+        '}\n'
+        'print(descend(2) + 1)'
+    )
+    assert execute(source) == [42]
+
+
+def test_direct_recursion_propagates_base_case_type_mismatch():
+    source = (
+        'fn descend(value) {\n'
+        '  if (value == 0) { return "text" }\n'
+        '  return descend(value - 1)\n'
+        '}\n'
+        'print(descend(2) + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_mutual_recursion_converges_return_types():
+    source = (
+        'fn is_even(value) {\n'
+        '  if (value == 0) { return true }\n'
+        '  return is_odd(value - 1)\n'
+        '}\n'
+        'fn is_odd(value) {\n'
+        '  if (value == 0) { return false }\n'
+        '  return is_even(value - 1)\n'
+        '}\n'
+        'print(is_even(4) and true)'
+    )
+    assert execute(source) == [True]
+
+
+def test_mutual_recursion_propagates_incompatible_base_case_type():
+    source = (
+        'fn first(value) {\n'
+        '  if (value == 0) { return "text" }\n'
+        '  return second(value - 1)\n'
+        '}\n'
+        'fn second(value) {\n'
+        '  if (value == 0) { return 10 }\n'
+        '  return first(value - 1)\n'
+        '}\n'
+        'print(first(2) + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
