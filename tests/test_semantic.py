@@ -668,3 +668,53 @@ def test_converged_function_return_updates_binding_inside_for_body():
         '}'
     )
     assert execute(source) == [42]
+
+
+def test_nested_mutual_recursion_converges_return_types():
+    source = (
+        'fn outer() {\\n'
+        '  fn is_even(value) {\\n'
+        '    if (value == 0) { return true }\\n'
+        '    return is_odd(value - 1)\\n'
+        '  }\\n'
+        '  fn is_odd(value) {\\n'
+        '    if (value == 0) { return false }\\n'
+        '    return is_even(value - 1)\\n'
+        '  }\\n'
+        '  return is_even(4)\\n'
+        '}\\n'
+        'print(outer() and true)'
+    )
+    assert execute(source) == [True]
+
+
+def test_nested_mutual_recursion_propagates_incompatible_base_case():
+    source = (
+        'fn outer() {\\n'
+        '  fn first(value) {\\n'
+        '    if (value == 0) { return "text" }\\n'
+        '    return second(value - 1)\\n'
+        '  }\\n'
+        '  fn second(value) {\\n'
+        '    if (value == 0) { return 10 }\\n'
+        '    return first(value - 1)\\n'
+        '  }\\n'
+        '  return first(2)\\n'
+        '}\\n'
+        'print(outer() + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_nested_closure_return_chain_converges_across_multiple_levels():
+    source = (
+        'fn outer() {\\n'
+        '  fn first() { return second() }\\n'
+        '  fn second() { return third() }\\n'
+        '  fn third() { return 41 }\\n'
+        '  return first()\\n'
+        '}\\n'
+        'print(outer() + 1)'
+    )
+    assert execute(source) == [42]
