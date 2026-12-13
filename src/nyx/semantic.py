@@ -364,12 +364,17 @@ class SemanticAnalyzer:
         elif isinstance(expression, Variable):
             return self._resolve(expression.name)
         elif isinstance(expression, ListLiteral):
+            element_types = [self._infer(item) for item in expression.elements]
+            if NEVER in element_types:
+                return NEVER
             return TypeInfo(
                 "List",
-                element=_union(self._infer(item) for item in expression.elements),
+                element=_union(element_types),
             )
         elif isinstance(expression, Unary):
             operand = self._infer(expression.right)
+            if operand == NEVER:
+                return NEVER
             if expression.operator.type == TokenType.NOT:
                 self._require_boolean(operand, expression.operator)
                 return BOOLEAN
@@ -382,6 +387,8 @@ class SemanticAnalyzer:
             index_type = self._infer(expression.index)
             self._require_list(target_type, expression.bracket, "Indexing requires a List value.")
             self._require_integer(index_type, expression.bracket)
+            if NEVER in (target_type, index_type):
+                return NEVER
             if target_type.name == "List" and target_type.element:
                 return target_type.element
             return UNKNOWN
@@ -406,6 +413,8 @@ class SemanticAnalyzer:
             return BOOLEAN
 
         right = self._infer(expression.right)
+        if NEVER in (left, right):
+            return NEVER
         if kind in (
             TokenType.PLUS, TokenType.MINUS, TokenType.STAR,
             TokenType.SLASH, TokenType.PERCENT,
