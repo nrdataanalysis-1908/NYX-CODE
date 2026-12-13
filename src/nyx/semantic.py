@@ -123,36 +123,63 @@ class SemanticAnalyzer:
         # forward-declared bindings now carry their inferred types.
         self._rechecking_deferred = True
         try:
-            for declaration, closure_scopes in self.deferred_functions:
-                enclosing_state = [scope.copy() for scope in closure_scopes]
-                parameter_scope = {
-                    parameter.lexeme: UNKNOWN
-                    for parameter in declaration.parameters
-                }
-                self.scopes = [*closure_scopes, parameter_scope]
-                self.function_closures.append(closure_scopes)
-                self.function_depth += 1
-                self.return_type_stack.append([])
-                try:
-                    self._statement(declaration.body)
-                    inferred_return = self._function_return_type(
-                        declaration.body, self.return_type_stack[-1]
+            # Return types form a finite union lattice. Revisit declarations
+            # until a complete pass produces no changes, allowing chains of
+            # calls to settle independently of declaration order.
+            for _ in range(max(1, len(self.deferred_functions))):
+                previous_types = tuple(
+                    closure_scopes[-1].get(
+                        declaration.name.lexeme, UNKNOWN
+                    ).return_type
+                    for declaration, closure_scopes in self.deferred_functions
+                )
+                for declaration, closure_scopes in self.deferred_functions:
+                    enclosing_state = [scope.copy() for scope in closure_scopes]
+                    parameter_scope = {
+                        parameter.lexeme: UNKNOWN
+                        for parameter in declaration.parameters
+                    }
+                    self.scopes = [*closure_scopes, parameter_scope]
+                    self.function_closures.append(closure_scopes)
+                    self.function_depth += 1
+                    self.return_type_stack.append([])
+                    try:
+                        self._statement(declaration.body)
+                        inferred_return = self._function_return_type(
+                            declaration.body, self.return_type_stack[-1]
+                        )
+                        function_scope = closure_scopes[-1]
+                        current = function_scope[declaration.name.lexeme]
+                        updated_function = TypeInfo(
+                            "Function", arity=current.arity,
+                            callable_name=current.callable_name,
+                            return_type=inferred_return,
+                        )
+                    finally:
+                        self.return_type_stack.pop()
+                        self.function_depth -= 1
+                        self.function_closures.pop()
+                        for scope, state in zip(closure_scopes, enclosing_state):
+                            scope.clear()
+                            scope.update(state)
+                    closure_scopes[-1][declaration.name.lexeme] = updated_function
+    
+                current_types = tuple(
+                    closure_scopes[-1].get(
+                        declaration.name.lexeme, UNKNOWN
+                    ).return_type
+                    for declaration, closure_scopes in self.deferred_functions
+                )
+                if current_types == previous_types:
+                    break
+
+            # Top-level expression statements are revisited after function
+            # return types converge, so call-site checks see final signatures.
+            for statement in statements:
+                if isinstance(statement, (PrintStatement, ExpressionStatement)):
+                    self._infer(
+                        statement.expression
                     )
-                    function_scope = closure_scopes[-1]
-                    current = function_scope[declaration.name.lexeme]
-                    updated_function = TypeInfo(
-                        "Function", arity=current.arity,
-                        callable_name=current.callable_name,
-                        return_type=inferred_return,
-                    )
-                finally:
-                    self.return_type_stack.pop()
-                    self.function_depth -= 1
-                    self.function_closures.pop()
-                    for scope, state in zip(closure_scopes, enclosing_state):
-                        scope.clear()
-                        scope.update(state)
-                closure_scopes[-1][declaration.name.lexeme] = updated_function
         finally:
             self._rechecking_deferred = False
             self.scopes = [{}]
