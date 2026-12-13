@@ -392,3 +392,28 @@ def test_converged_function_return_mismatch_is_detected_through_variable_binding
     )
     with pytest.raises(SemanticError, match="numeric operands"):
         execute(source)
+
+
+def test_never_propagates_through_recursive_arithmetic_expression():
+    source = (
+        'fn spin() { return spin() + 1 }\n'
+        'print(spin() + 1)'
+    )
+    SemanticAnalyzer().analyze(parse_program(source))
+
+
+def test_never_propagates_through_recursive_logical_expression():
+    source = (
+        'fn spin() { return not spin() }\n'
+        'print(spin() and true)'
+    )
+    SemanticAnalyzer().analyze(parse_program(source))
+
+
+def test_never_propagates_through_recursive_call_arguments():
+    source = (
+        'fn spin() { return consume(spin()) }\n'
+        'fn consume(value) { return value }\n'
+        'print(spin() + 1)'
+    )
+    SemanticAnalyzer().analyze(parse_program(source))
