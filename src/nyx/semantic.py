@@ -322,7 +322,7 @@ class SemanticAnalyzer:
                     # A guaranteed return terminates this block at runtime.
                     # Do not let unreachable statements contaminate inferred
                     # return unions or produce diagnostics for dead code.
-                    if self._always_returns(child):
+                    if self._always_terminates(child):
                         break
             finally:
                 self.scopes.pop()
@@ -526,23 +526,30 @@ class SemanticAnalyzer:
 
     def _function_return_type(self, body, return_types):
         if not return_types:
-            return NULL
+            return NEVER if self._always_terminates(body) else NULL
         inferred = list(return_types)
-        if not self._always_returns(body):
+        if not self._always_terminates(body):
             inferred.append(NULL)
         return _union(inferred)
 
-    def _always_returns(self, statement):
+    def _always_terminates(self, statement):
+        # "Terminates" means control cannot reach the statement following
+        # this node: it either returns or enters a provably endless loop.
         if isinstance(statement, ReturnStatement):
             return True
         if isinstance(statement, BlockStatement):
-            return any(self._always_returns(child) for child in statement.statements)
+            return any(
+                self._always_terminates(child)
+                for child in statement.statements
+            )
         if isinstance(statement, IfStatement):
             return (
                 statement.else_branch is not None
-                and self._always_returns(statement.then_branch)
-                and self._always_returns(statement.else_branch)
+                and self._always_terminates(statement.then_branch)
+                and self._always_terminates(statement.else_branch)
             )
+        if isinstance(statement, WhileStatement):
+            return self._constant_boolean(statement.condition) is True
         return False
 
     def _require_numeric(self, type_info, token, comparison=False):
