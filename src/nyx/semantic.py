@@ -313,17 +313,22 @@ class SemanticAnalyzer:
 
     def _infer_call(self, expression):
         callee_type = self._infer(expression.callee)
+
+        # Match runtime evaluation order: validate callability and arity
+        # before evaluating arguments, since invalid calls never evaluate them.
+        if callee_type != UNKNOWN:
+            if callee_type.name != "Function":
+                self._error(expression.paren, "Only functions can be called.")
+            if callee_type.arity is not None and len(expression.arguments) != callee_type.arity:
+                self._error(
+                    expression.paren,
+                    f"Function '{callee_type.callable_name}' expects "
+                    f"{callee_type.arity} argument(s), got {len(expression.arguments)}.",
+                )
+
         argument_types = [self._infer(arg) for arg in expression.arguments]
         if callee_type == UNKNOWN:
             return UNKNOWN
-        if callee_type.name != "Function":
-            self._error(expression.paren, "Only functions can be called.")
-        if callee_type.arity is not None and len(argument_types) != callee_type.arity:
-            self._error(
-                expression.paren,
-                f"Function '{callee_type.callable_name}' expects "
-                f"{callee_type.arity} argument(s), got {len(argument_types)}.",
-            )
 
         name = callee_type.callable_name
         if name == "len":
