@@ -18,6 +18,7 @@ class TypeInfo:
     members: frozenset["TypeInfo"] = frozenset()
     arity: int | None = None
     callable_name: str | None = None
+    return_type: "TypeInfo | None" = None
 
 
 INTEGER = TypeInfo("Integer")
@@ -100,6 +101,7 @@ class SemanticAnalyzer:
         self.pending_names = []
         self.deferred_functions = []
         self._rechecking_deferred = False
+        self.return_type_stack = []
 
     def analyze(self, statements):
         # Each call analyzes an independent program. Reset all mutable analysis
@@ -111,6 +113,7 @@ class SemanticAnalyzer:
         self.pending_names = []
         self.deferred_functions = []
         self._rechecking_deferred = False
+        self.return_type_stack = []
 
         for statement in statements:
             self._statement(statement)
@@ -129,9 +132,21 @@ class SemanticAnalyzer:
                 self.scopes = [*closure_scopes, parameter_scope]
                 self.function_closures.append(closure_scopes)
                 self.function_depth += 1
+                self.return_type_stack.append([])
                 try:
                     self._statement(declaration.body)
+                    inferred_return = self._function_return_type(
+                        declaration.body, self.return_type_stack[-1]
+                    )
+                    function_scope = closure_scopes[-1]
+                    current = function_scope[declaration.name.lexeme]
+                    function_scope[declaration.name.lexeme] = TypeInfo(
+                        "Function", arity=current.arity,
+                        callable_name=current.callable_name,
+                        return_type=inferred_return,
+                    )
                 finally:
+                    self.return_type_stack.pop()
                     self.function_depth -= 1
                     self.function_closures.pop()
                     for scope, state in zip(closure_scopes, enclosing_state):
@@ -197,8 +212,10 @@ class SemanticAnalyzer:
             enclosing_scopes = tuple(self.scopes)
             if not self._rechecking_deferred:
                 self.deferred_functions.append((statement, enclosing_scopes))
+            function_scope = self.scopes[-1]
             enclosing_state = [scope.copy() for scope in enclosing_scopes]
             self.function_closures.append(enclosing_scopes)
+            self.return_type_stack.append([])
             self.scopes.append({
                 parameter.lexeme: UNKNOWN
                 for parameter in statement.parameters
@@ -206,7 +223,17 @@ class SemanticAnalyzer:
             self.function_depth += 1
             try:
                 self._statement(statement.body)
+                inferred_return = self._function_return_type(
+                    statement.body, self.return_type_stack[-1]
+                )
+                current = function_scope[statement.name.lexeme]
+                function_scope[statement.name.lexeme] = TypeInfo(
+                    "Function", arity=current.arity,
+                    callable_name=current.callable_name,
+                    return_type=inferred_return,
+                )
             finally:
+                self.return_type_stack.pop()
                 self.function_depth -= 1
                 self.scopes.pop()
                 self.function_closures.pop()
@@ -216,8 +243,8 @@ class SemanticAnalyzer:
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
-            if statement.value is not None:
-                self._infer(statement.value)
+            return_type = NULL if statement.value is None else self._infer(statement.value)
+            self.return_type_stack[-1].append(return_type)
         elif isinstance(statement, AssignStatement):
             self._assign(statement.name, self._infer(statement.value))
         elif isinstance(statement, IndexAssign):
@@ -401,7 +428,28 @@ class SemanticAnalyzer:
             if list_type.name == "List" and list_type.element:
                 return list_type.element
             return UNKNOWN
-        return UNKNOWN
+        return callee_type.return_type or UNKNOWN
+
+    def _function_return_type(self, body, return_types):
+        if not return_types:
+            return NULL
+        inferred = list(return_types)
+        if not self._always_returns(body):
+            inferred.append(NULL)
+        return _union(inferred)
+
+    def _always_returns(self, statement):
+        if isinstance(statement, ReturnStatement):
+            return True
+        if isinstance(statement, BlockStatement):
+            return any(self._always_returns(child) for child in statement.statements)
+        if isinstance(statement, IfStatement):
+            return (
+                statement.else_branch is not None
+                and self._always_returns(statement.then_branch)
+                and self._always_returns(statement.else_branch)
+            )
+        return False
 
     def _require_numeric(self, type_info, token, comparison=False):
         if type_info != UNKNOWN and not _is_numeric(type_info):
