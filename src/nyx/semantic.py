@@ -98,6 +98,8 @@ class SemanticAnalyzer:
         self.function_depth = 0
         self.function_closures = []
         self.pending_names = []
+        self.deferred_functions = []
+        self._rechecking_deferred = False
 
     def analyze(self, statements):
         # Each call analyzes an independent program. Reset all mutable analysis
@@ -107,9 +109,38 @@ class SemanticAnalyzer:
         self.function_depth = 0
         self.function_closures = []
         self.pending_names = []
+        self.deferred_functions = []
+        self._rechecking_deferred = False
 
         for statement in statements:
             self._statement(statement)
+
+        # Recheck function bodies after the program's declarations have been
+        # collected. Captured scope dictionaries are live references, so
+        # forward-declared bindings now carry their inferred types.
+        self._rechecking_deferred = True
+        try:
+            for declaration, closure_scopes in self.deferred_functions:
+                enclosing_state = [scope.copy() for scope in closure_scopes]
+                parameter_scope = {
+                    parameter.lexeme: UNKNOWN
+                    for parameter in declaration.parameters
+                }
+                self.scopes = [*closure_scopes, parameter_scope]
+                self.function_closures.append(closure_scopes)
+                self.function_depth += 1
+                try:
+                    self._statement(declaration.body)
+                finally:
+                    self.function_depth -= 1
+                    self.function_closures.pop()
+                    for scope, state in zip(closure_scopes, enclosing_state):
+                        scope.clear()
+                        scope.update(state)
+        finally:
+            self._rechecking_deferred = False
+            self.scopes = [{}]
+
         for token, closure_scopes in self.pending_names:
             if token.lexeme not in self._BUILTINS and not any(
                 token.lexeme in scope for scope in closure_scopes
@@ -164,6 +195,8 @@ class SemanticAnalyzer:
             # called; analyzing its declaration must not alter the enclosing
             # program's inferred types.
             enclosing_scopes = tuple(self.scopes)
+            if not self._rechecking_deferred:
+                self.deferred_functions.append((statement, enclosing_scopes))
             enclosing_state = [scope.copy() for scope in enclosing_scopes]
             self.function_closures.append(enclosing_scopes)
             self.scopes.append({
