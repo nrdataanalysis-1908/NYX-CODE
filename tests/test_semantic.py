@@ -373,3 +373,22 @@ def test_mutual_recursion_propagates_incompatible_base_case_type():
     )
     with pytest.raises(SemanticError, match="numeric operands"):
         execute(source)
+
+
+def test_converged_function_return_type_updates_top_level_variable_binding():
+    source = (
+        'fn answer() { return 41 }\n'
+        'let value = answer()\n'
+        'print(value + 1)'
+    )
+    assert execute(source) == [42]
+
+
+def test_converged_function_return_mismatch_is_detected_through_variable_binding():
+    source = (
+        'fn label() { return "text" }\n'
+        'let value = label()\n'
+        'print(value + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
