@@ -611,6 +611,33 @@ def test_nested_function_return_mismatch_survives_for_recheck():
         execute(source)
 
 
+def test_conditional_nested_function_return_type_reaches_enclosing_call():
+    source = (
+        'fn outer(flag) {\n'
+        '  if (flag) {\n'
+        '    fn inner() { return "text" }\n'
+        '    return inner() + 1\n'
+        '  }\n'
+        '  return 1\n'
+        '}\n'
+        'print(outer(true) + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
+def test_nested_sibling_forward_reference_converges_inside_function():
+    source = (
+        'fn outer() {\n'
+        '  fn first() { return second() }\n'
+        '  fn second() { return 41 }\n'
+        '  return first()\n'
+        '}\n'
+        'print(outer() + 1)'
+    )
+    assert execute(source) == [42]
+
+
 def test_nested_function_captures_block_binding_after_recheck():
     source = (
         'if (true) {\n'
