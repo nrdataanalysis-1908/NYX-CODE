@@ -152,7 +152,10 @@ class SemanticAnalyzer:
                     ).return_type
                     for declaration, closure_scopes in self.deferred_functions
                 )
-                for declaration, closure_scopes in self.deferred_functions:
+                # Resolve nested declarations before their enclosing functions.
+                # This lets enclosing return types observe the most recent
+                # signatures of closures declared inside their bodies.
+                for declaration, closure_scopes in reversed(self.deferred_functions):
                     enclosing_state = [scope.copy() for scope in closure_scopes]
                     parameter_scope = {
                         parameter.lexeme: UNKNOWN
