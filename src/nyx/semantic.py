@@ -100,6 +100,14 @@ class SemanticAnalyzer:
         self.pending_names = []
 
     def analyze(self, statements):
+        # Each call analyzes an independent program. Reset all mutable analysis
+        # state so reusing this public analyzer cannot leak bindings or pending
+        # forward references from a previous invocation.
+        self.scopes = [{}]
+        self.function_depth = 0
+        self.function_closures = []
+        self.pending_names = []
+
         for statement in statements:
             self._statement(statement)
         for token, closure_scopes in self.pending_names:
