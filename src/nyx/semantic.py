@@ -152,7 +152,7 @@ class SemanticAnalyzer:
                     for scope, state in zip(closure_scopes, enclosing_state):
                         scope.clear()
                         scope.update(state)
-                    closure_scopes[-1][declaration.name.lexeme] = updated_function
+                closure_scopes[-1][declaration.name.lexeme] = updated_function
         finally:
             self._rechecking_deferred = False
             self.scopes = [{}]
@@ -241,7 +241,7 @@ class SemanticAnalyzer:
                 for scope, state in zip(enclosing_scopes, enclosing_state):
                     scope.clear()
                     scope.update(state)
-                function_scope[statement.name.lexeme] = updated_function
+            function_scope[statement.name.lexeme] = updated_function
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
