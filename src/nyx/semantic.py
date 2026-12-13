@@ -324,6 +324,20 @@ class SemanticAnalyzer:
         if isinstance(statement, LetStatement):
             self._declare(statement.name, self._infer(statement.initializer))
         elif isinstance(statement, FunctionStatement):
+            if self._rechecking_deferred:
+                # During an enclosing function's deferred recheck, reuse the
+                # independently converged signature of each nested closure.
+                # Re-analyzing its body here would bind forward sibling calls
+                # to temporary Unknown signatures and lose the solver result.
+                for declaration, closure_scopes in self.deferred_functions:
+                    if declaration is statement:
+                        function = closure_scopes[-1].get(statement.name.lexeme)
+                        if (
+                            function is not None
+                            and statement.name.lexeme not in self.scopes[-1]
+                        ):
+                            self._declare(statement.name, function)
+                        return
             self._declare(
                 statement.name,
                 TypeInfo("Function", arity=len(statement.parameters),
