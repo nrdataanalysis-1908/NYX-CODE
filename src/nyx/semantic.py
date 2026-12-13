@@ -196,10 +196,17 @@ class SemanticAnalyzer:
             # return types converge, so call-site checks see final signatures.
             self.scopes = [global_scope]
             for statement in statements:
-                if isinstance(statement, (PrintStatement, ExpressionStatement)):
-                    self._infer(
-                        statement.expression
+                if isinstance(statement, LetStatement):
+                    global_scope[statement.name.lexeme] = self._infer(
+                        statement.initializer
                     )
+                elif isinstance(statement, AssignStatement):
+                    self._assign(
+                        statement.name,
+                        self._infer(statement.value),
+                    )
+                elif isinstance(statement, (PrintStatement, ExpressionStatement)):
+                    self._infer(statement.expression)
         finally:
             self._rechecking_deferred = False
             self.scopes = [{}]
