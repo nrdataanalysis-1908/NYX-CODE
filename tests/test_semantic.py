@@ -566,6 +566,29 @@ def test_converged_function_return_updates_binding_inside_while_body():
     assert execute(source) == []
 
 
+def test_nested_function_return_converges_with_enclosing_function():
+    source = (
+        'fn outer() {\n'
+        '  fn inner() { return 41 }\n'
+        '  return inner() + 1\n'
+        '}\n'
+        'print(outer() + 1)'
+    )
+    assert execute(source) == [43]
+
+
+def test_nested_function_return_mismatch_reaches_enclosing_call_site():
+    source = (
+        'fn outer() {\n'
+        '  fn inner() { return "text" }\n'
+        '  return inner() + 1\n'
+        '}\n'
+        'print(outer() + 1)'
+    )
+    with pytest.raises(SemanticError, match="numeric operands"):
+        execute(source)
+
+
 def test_converged_function_return_updates_binding_inside_for_body():
     source = (
         'fn answer() { return 41 }\n'
