@@ -148,3 +148,12 @@ def test_called_function_list_mutation_remains_runtime_checked():
     with pytest.raises(RuntimeNyxError, match="only numeric values") as error:
         execute(source)
     assert type(error.value) is RuntimeNyxError
+
+def test_non_callable_expression_is_rejected_before_argument_analysis():
+    with pytest.raises(SemanticError, match="Only functions can be called"):
+        execute('let value = 10\\nvalue(missing)')
+
+
+def test_known_function_arity_is_checked_before_argument_analysis():
+    with pytest.raises(SemanticError, match="expects 2 argument"):
+        execute('fn combine(a, b) { return a + b }\\ncombine(missing)')
