@@ -474,3 +474,31 @@ def test_if_with_two_returning_branches_guarantees_function_return():
         'print(choose(true) + 1)'
     )
     assert execute(source) == [42]
+
+
+def test_function_with_provably_endless_loop_infers_never():
+    source = (
+        'fn spin() { while (true) { print(1) } }\n'
+        'print(spin() + 1)'
+    )
+    SemanticAnalyzer().analyze(parse_program(source))
+
+
+def test_function_returning_from_endless_loop_does_not_include_null():
+    source = (
+        'fn answer() { while (true) { return 41 } }\n'
+        'print(answer() + 1)'
+    )
+    assert execute(source) == [42]
+
+
+def test_conditional_return_inside_endless_loop_excludes_fallthrough_null():
+    source = (
+        'fn answer(flag) {\n'
+        '  while (true) {\n'
+        '    if (flag) { return 41 }\n'
+        '  }\n'
+        '}\n'
+        'print(answer(true) + 1)'
+    )
+    assert execute(source) == [42]
