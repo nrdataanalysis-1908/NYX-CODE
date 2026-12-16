@@ -7,7 +7,7 @@ from .parser import Parser
 
 from .ast_nodes import (
     AssignStatement, Binary, BlockStatement, Call, ExpressionStatement,
-    ForStatement, FunctionStatement, Grouping, IfStatement, ImportStatement, Index,
+    ExternalModuleStatement, ForStatement, FunctionStatement, Grouping, IfStatement, ImportStatement, Index,
     IndexAssign, LetStatement, ListLiteral, Literal, MemberAccess, PrintStatement,
     ReturnStatement, Unary, Variable, WhileStatement,
 )
@@ -26,7 +26,7 @@ class TypeInfo:
     return_type: "TypeInfo | None" = None
     module_members: tuple[tuple[str, "TypeInfo"], ...] | None = None
     parameter_index: int | None = None
-    parameter_constraints: tuple[tuple[int, str], ...] = ()
+    parameter_constraints: tuple[tuple[int, str], ...] = ()\n    parameter_types: tuple[str, ...] = ()
 
 
 INTEGER = TypeInfo("Integer")
@@ -216,7 +216,35 @@ class SemanticAnalyzer:
         self._error(token, f"Cannot assign to undefined variable '{name}'.")
 
     def _statement(self, statement):
-        if isinstance(statement, ImportStatement):
+        if isinstance(statement, ExternalModuleStatement):
+            module_name = statement.name.lexeme
+            if module_name in self._MODULES:
+                self._error(statement.name, f"External module '{module_name}' conflicts with a standard module.")
+            members = []
+            supported_types = {"Numeric", "Integer", "Float", "String", "Boolean", "List", "Any", "Null"}
+            for contract in statement.functions:
+                parameter_types = tuple(token.lexeme for _, token in contract.parameters)
+                return_name = contract.return_type.lexeme
+                unknown = next((value for value in (*parameter_types, return_name) if value not in supported_types), None)
+                if unknown is not None:
+                    self._error(contract.return_type, f"Unsupported external contract type '{unknown}'.")
+                constraints = tuple((index, value) for index, value in enumerate(parameter_types)
+                                    if value in {"Numeric", "Integer", "Boolean", "List"})
+                return_type = {
+                    "Numeric": TypeInfo("Numeric"), "Integer": INTEGER, "Float": FLOAT,
+                    "String": STRING, "Boolean": BOOLEAN, "List": LIST_UNKNOWN,
+                    "Null": NULL, "Any": UNKNOWN,
+                }[return_name]
+                members.append((contract.name.lexeme, TypeInfo(
+                    "Function", arity=len(contract.parameters),
+                    callable_name=f"{module_name}.{contract.name.lexeme}",
+                    return_type=return_type, parameter_constraints=constraints,
+                    parameter_types=parameter_types,
+                )))
+            self._declare(statement.name, TypeInfo(
+                "Module", module_name=module_name, module_members=tuple(members)
+            ))
+        elif isinstance(statement, ImportStatement):
             name = statement.module.lexeme
             if name in self._MODULES:
                 module_type = TypeInfo("Module", module_name=name)
@@ -439,6 +467,24 @@ class SemanticAnalyzer:
             )
 
         name = callee_type.callable_name
+        if callee_type.parameter_types:
+            for index, expected in enumerate(callee_type.parameter_types):
+                actual = argument_types[index]
+                if expected == "Numeric":
+                    self._require_numeric(actual, expression.paren)
+                elif expected == "Integer":
+                    self._require_integer(actual, expression.paren)
+                elif expected == "Boolean":
+                    self._require_boolean(actual, expression.paren)
+                elif expected == "List":
+                    self._require_list(actual, expression.paren, f"External function '{name}' expects a List argument.")
+                elif expected == "String" and actual not in (STRING, UNKNOWN):
+                    self._error(expression.paren, f"External function '{name}' expects String argument {index + 1}.")
+                elif expected == "Float" and actual not in (FLOAT, UNKNOWN):
+                    self._error(expression.paren, f"External function '{name}' expects Float argument {index + 1}.")
+                elif expected == "Null" and actual not in (NULL, UNKNOWN):
+                    self._error(expression.paren, f"External function '{name}' expects Null argument {index + 1}.")
+
         for parameter_index, constraint in callee_type.parameter_constraints:
             argument_type = argument_types[parameter_index]
             if constraint == "Numeric":
