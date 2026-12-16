@@ -184,7 +184,8 @@ class SemanticAnalyzer:
                 module_type = self._load_project_module(name, statement.module)
             else:
                 self._error(statement.module, f"Module '{name}' was not found.")
-            self._declare(statement.module, module_type)
+            binding = statement.alias or statement.module
+            self._declare(binding, module_type)
         elif isinstance(statement, LetStatement):
             self._declare(statement.name, self._infer(statement.initializer))
         elif isinstance(statement, FunctionStatement):
@@ -477,7 +478,7 @@ class SemanticAnalyzer:
                 module_cache=self.module_cache, loading_modules=self.loading_modules,
             )
             analyzer.analyze(statements)
-            members = tuple(analyzer.scopes[0].items())
+            members = tuple((member, info) for member, info in analyzer.scopes[0].items() if not member.startswith("_"))
             self.module_cache[cache_key] = members
             return TypeInfo("Module", module_name=name, module_members=members)
         except (OSError, UnicodeError) as exc:
