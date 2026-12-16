@@ -7,7 +7,7 @@ _KEYWORDS = {
     "let": TokenType.LET, "print": TokenType.PRINT,
     "fn": TokenType.FN, "return": TokenType.RETURN,
     "if": TokenType.IF, "else": TokenType.ELSE, "while": TokenType.WHILE,
-    "for": TokenType.FOR, "in": TokenType.IN, "import": TokenType.IMPORT,
+    "for": TokenType.FOR, "in": TokenType.IN, "import": TokenType.IMPORT, "as": TokenType.AS,
     "true": TokenType.TRUE, "false": TokenType.FALSE, "null": TokenType.NULL,
     "and": TokenType.AND, "or": TokenType.OR, "not": TokenType.NOT,
 }
