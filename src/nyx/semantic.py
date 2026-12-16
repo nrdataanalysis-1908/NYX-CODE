@@ -448,14 +448,21 @@ class SemanticAnalyzer:
             elif constraint == "Integer":
                 self._require_integer(argument_type, expression.paren)
             elif constraint == "List":
-                self._require_list(
-                    argument_type, expression.paren,
-                    f"Function '{name}' expects a List argument.",
-                )
+                if name == "len":
+                    message = "len() expects a List value."
+                elif name == "append":
+                    message = "append() expects its first argument to be a List value."
+                elif name and name.startswith("stats."):
+                    message = f"{name}() expects a List value."
+                elif name in ("sum", "mean", "min", "max"):
+                    message = f"{name}() expects a List value."
+                else:
+                    message = f"Function '{name}' expects a List argument."
+                self._require_list(argument_type, expression.paren, message)
             elif constraint == "NumericList":
                 self._require_list(
                     argument_type, expression.paren,
-                    f"Function '{name}' expects a List argument.",
+                    f"{name}() expects a List value.",
                 )
                 if (
                     argument_type.name == "List"
