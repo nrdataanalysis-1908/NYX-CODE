@@ -371,7 +371,7 @@ class SemanticAnalyzer:
             self._require_numeric(right, operator)
             if kind == TokenType.SLASH or _contains_float(left) or _contains_float(right):
                 return FLOAT
-            if left == UNKNOWN or right == UNKNOWN:
+            if left in (UNKNOWN,) or right in (UNKNOWN,) or left.name == "Parameter" or right.name == "Parameter":
                 return UNKNOWN
             return INTEGER
         if kind in (
