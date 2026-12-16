@@ -89,3 +89,4 @@ class ForStatement:
 class ImportStatement:
     keyword: Token
     module: Token
+    alias: Token | None = None
