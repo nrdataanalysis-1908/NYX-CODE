@@ -26,7 +26,8 @@ class TypeInfo:
     return_type: "TypeInfo | None" = None
     module_members: tuple[tuple[str, "TypeInfo"], ...] | None = None
     parameter_index: int | None = None
-    parameter_constraints: tuple[tuple[int, str], ...] = ()\n    parameter_types: tuple[str, ...] = ()
+    parameter_constraints: tuple[tuple[int, str], ...] = ()
+    parameter_types: tuple[str, ...] = ()
 
 
 INTEGER = TypeInfo("Integer")
