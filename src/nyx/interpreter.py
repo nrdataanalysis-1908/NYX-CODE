@@ -102,7 +102,7 @@ class ModuleLoader:
         try:
             source = module_path.read_text(encoding="utf-8-sig")
             statements = Parser(Lexer(source).scan_tokens()).parse()
-            SemanticAnalyzer(allow_project_modules=True).analyze(statements)
+            SemanticAnalyzer(allow_project_modules=True, source_path=module_path).analyze(statements)
             module_interpreter = Interpreter(
                 output=output,
                 source_path=module_path,
