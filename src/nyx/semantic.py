@@ -88,6 +88,22 @@ def _contains_float(type_info):
     return type_info.name == "Union" and FLOAT in type_info.members
 
 
+def _contains_nested_return(statement):
+    if isinstance(statement, ReturnStatement):
+        return True
+    if isinstance(statement, BlockStatement):
+        return any(_contains_nested_return(child) for child in statement.statements)
+    if isinstance(statement, IfStatement):
+        return (
+            _contains_nested_return(statement.then_branch)
+            or (statement.else_branch is not None and _contains_nested_return(statement.else_branch))
+        )
+    if isinstance(statement, (WhileStatement, ForStatement)):
+        return _contains_nested_return(statement.body)
+    # A nested function owns its own return statements.
+    return False
+
+
 class SemanticAnalyzer:
     """Validate statically knowable rules without replacing runtime checks."""
 
@@ -184,7 +200,21 @@ class SemanticAnalyzer:
             self.function_depth += 1
             try:
                 self._statement(statement.body)
-                inferred_return = _union(self.return_types[-1]) if self.return_types[-1] else NULL
+                direct_returns = any(
+                    isinstance(child, ReturnStatement)
+                    for child in statement.body.statements
+                )
+                nested_returns = any(
+                    _contains_nested_return(child)
+                    for child in statement.body.statements
+                    if not isinstance(child, ReturnStatement)
+                )
+                if nested_returns:
+                    inferred_return = UNKNOWN
+                elif direct_returns:
+                    inferred_return = _union(self.return_types[-1])
+                else:
+                    inferred_return = NULL if not self.return_types[-1] else UNKNOWN
                 self.scopes[-2][statement.name.lexeme] = TypeInfo(
                     "Function", arity=len(statement.parameters),
                     callable_name=statement.name.lexeme, return_type=inferred_return,
