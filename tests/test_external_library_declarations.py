@@ -55,8 +55,8 @@ def test_external_contract_requires_runtime_binding_only_when_called():
 def test_external_contract_checks_runtime_argument_and_return_values():
     with pytest.raises(RuntimeNyxError, match="expects Numeric argument 1"):
         execute(
-            CONTRACT + 'pricing.convert(1, "USD")',
-            {"pricing.convert": lambda amount, currency: 10.0},
+            CONTRACT + 'fn mystery() { if (true) { return "not numeric" } else { return "unknown" } }\\npricing.convert(mystery(), "USD")',
+            {"pricing.convert": lambda amount, currency: float(amount)},
         )
     with pytest.raises(RuntimeNyxError, match="violated its declared Float return contract"):
         execute(
