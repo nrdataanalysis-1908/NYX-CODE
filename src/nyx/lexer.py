@@ -52,7 +52,7 @@ class Lexer:
     def _scan_token(self):
         char = self._advance()
         single = {
-            "+": TokenType.PLUS, "-": TokenType.MINUS, "*": TokenType.STAR,
+            "+": TokenType.PLUS, "*": TokenType.STAR,
             "/": TokenType.SLASH, "%": TokenType.PERCENT,
             "(": TokenType.LEFT_PAREN, ")": TokenType.RIGHT_PAREN,
             "[": TokenType.LEFT_BRACKET, "]": TokenType.RIGHT_BRACKET,
