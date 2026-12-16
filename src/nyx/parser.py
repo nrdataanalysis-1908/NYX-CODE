@@ -21,8 +21,9 @@ class Parser:
         if self._match(TokenType.IMPORT):
             keyword = self._previous()
             module = self._consume(TokenType.IDENTIFIER, "Expected a module name after 'import'.")
+            alias = self._consume(TokenType.IDENTIFIER, "Expected an alias after 'as'.") if self._match(TokenType.AS) else None
             self._consume_terminator("Expected ';' or a line break after the import.")
-            return ImportStatement(keyword, module)
+            return ImportStatement(keyword, module, alias)
         if self._match(TokenType.FN):
             name = self._consume(TokenType.IDENTIFIER, "Expected a function name after 'fn'.")
             self._consume(TokenType.LEFT_PAREN, "Expected '(' after function name.")
