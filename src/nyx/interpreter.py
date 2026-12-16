@@ -222,8 +222,8 @@ class Interpreter:
                 qualified_name = f"{module_name}.{contract.name.lexeme}"
                 implementation = self.external_functions.get(qualified_name)
                 if implementation is None:
-                    def missing(args, token, name=qualified_name):
-                        self._runtime_error(token, f"External function '{name}' has no runtime binding.")
+                    def missing(*args, name=qualified_name):
+                        raise RuntimeError(f"External function '{name}' has no runtime binding.")
                     implementation = missing
                 elif not callable(implementation):
                     self._runtime_error(contract.name, f"Runtime binding for '{qualified_name}' must be callable.")
