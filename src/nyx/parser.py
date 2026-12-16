@@ -1,6 +1,6 @@
 """Recursive-descent parser for NYX."""
 from .ast_nodes import (
-    AssignStatement, Binary, BlockStatement, Call, ExpressionStatement, ForStatement, FunctionStatement, Grouping, ImportStatement, Index, IndexAssign, ListLiteral, MemberAccess,
+    AssignStatement, Binary, BlockStatement, Call, ExpressionStatement, ExternalFunctionContract, ExternalModuleStatement, ForStatement, FunctionStatement, Grouping, ImportStatement, Index, IndexAssign, ListLiteral, MemberAccess,
     IfStatement, LetStatement, Literal, PrintStatement, ReturnStatement,
     Unary, Variable, WhileStatement,
 )
@@ -18,6 +18,38 @@ class Parser:
         return statements
 
     def _statement(self):
+        if self._match(TokenType.EXTERN):
+            keyword = self._previous()
+            self._consume(TokenType.IDENTIFIER, "Expected 'module' after 'extern'.")
+            if self._previous().lexeme != "module":
+                self._error(self._previous(), "Expected 'module' after 'extern'.")
+            name = self._consume(TokenType.IDENTIFIER, "Expected an external module name.")
+            self._consume(TokenType.LEFT_BRACE, "Expected '{' before external function contracts.")
+            functions = []
+            while not self._check(TokenType.RIGHT_BRACE) and not self._check(TokenType.EOF):
+                self._consume(TokenType.FN, "Expected 'fn' in external module contract.")
+                function_name = self._consume(TokenType.IDENTIFIER, "Expected an external function name.")
+                self._consume(TokenType.LEFT_PAREN, "Expected '(' after external function name.")
+                parameters = []
+                if not self._check(TokenType.RIGHT_PAREN):
+                    while True:
+                        parameter = self._consume(TokenType.IDENTIFIER, "Expected a parameter name.")
+                        self._consume(TokenType.COLON, "Expected ':' after parameter name.")
+                        parameter_type = self._consume(TokenType.IDENTIFIER, "Expected a parameter type.")
+                        parameters.append((parameter, parameter_type))
+                        if not self._match(TokenType.COMMA):
+                            break
+                if len({parameter.lexeme for parameter, _ in parameters}) != len(parameters):
+                    self._error(function_name, "An external parameter cannot be declared more than once.")
+                self._consume(TokenType.RIGHT_PAREN, "Expected ')' after external parameters.")
+                self._consume(TokenType.ARROW, "Expected '->' before the return type.")
+                return_type = self._consume(TokenType.IDENTIFIER, "Expected an external return type.")
+                functions.append(ExternalFunctionContract(function_name, parameters, return_type))
+                self._consume_terminator("Expected ';' or a line break after the external function contract.")
+            self._consume(TokenType.RIGHT_BRACE, "Expected '}' after external module contracts.")
+            if len({function.name.lexeme for function in functions}) != len(functions):
+                self._error(name, "An external function cannot be declared more than once.")
+            return ExternalModuleStatement(keyword, name, functions)
         if self._match(TokenType.IMPORT):
             keyword = self._previous()
             module = self._consume(TokenType.IDENTIFIER, "Expected a module name after 'import'.")
