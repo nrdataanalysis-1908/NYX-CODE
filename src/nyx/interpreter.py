@@ -129,7 +129,8 @@ class Interpreter:
         self.scopes: list[dict[str, object]] = [{}]
         self.output = output
         self.source_path = Path(source_path).resolve() if source_path is not None else None
-        self.module_loader = module_loader or ModuleLoader()\n        self.external_functions = dict(external_functions or {})
+        self.module_loader = module_loader or ModuleLoader()
+        self.external_functions = dict(external_functions or {})
         self.modules = self._build_standard_modules()
         self.builtins = {
             "len": _NativeFunction("len", 1, self._builtin_len),
