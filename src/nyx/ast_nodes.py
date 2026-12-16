@@ -90,3 +90,17 @@ class ImportStatement:
     keyword: Token
     module: Token
     alias: Token | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalFunctionContract:
+    name: Token
+    parameters: list[tuple[Token, Token]]
+    return_type: Token
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalModuleStatement:
+    keyword: Token
+    name: Token
+    functions: list[ExternalFunctionContract]
