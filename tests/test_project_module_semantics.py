@@ -1,7 +1,7 @@
 import pytest
 
 from nyx import run
-from nyx.errors import SemanticError
+from nyx.errors import RuntimeNyxError, SemanticError
 
 
 def test_project_module_unknown_member_is_rejected_before_execution(tmp_path):
@@ -94,4 +94,17 @@ def test_project_module_static_resolution_does_not_escape_source_directory(tmp_p
             "import outside_module",
             output=lambda value: None,
             source_path=project / "main.nyx",
+        )
+
+
+
+def test_conditional_project_function_return_stays_unknown_until_runtime(tmp_path):
+    (tmp_path / "logic.nyx").write_text(
+        "fn maybe(flag) { if (flag) { return 1 } }\n", encoding="utf-8"
+    )
+    with pytest.raises(RuntimeNyxError, match="numeric operands"):
+        run(
+            'import logic\nprint(logic.maybe(true) + "invalid")',
+            output=lambda value: None,
+            source_path=tmp_path / "main.nyx",
         )
