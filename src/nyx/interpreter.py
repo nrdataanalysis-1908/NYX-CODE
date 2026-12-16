@@ -229,7 +229,7 @@ class Interpreter:
                     self._runtime_error(contract.name, f"Runtime binding for '{qualified_name}' must be callable.")
                 members[contract.name.lexeme] = _NativeFunction(
                     qualified_name, len(contract.parameters),
-                    self._external_adapter(qualified_name, implementation, contract.return_type.lexeme),
+                    self._external_adapter(qualified_name, implementation, tuple(token.lexeme for _, token in contract.parameters), contract.return_type.lexeme),
                 )
             self.scopes[-1][module_name] = _NyxModule(module_name, members)
         elif isinstance(statement, ImportStatement):
@@ -358,7 +358,7 @@ class Interpreter:
         finally:
             self.scopes = previous_scopes
 
-    def _external_adapter(self, name, implementation, return_type):
+    def _external_adapter(self, name, implementation, parameter_types, return_type):
         def convert_to_host(value):
             if isinstance(value, _NyxList):
                 return [convert_to_host(item) for item in value.items]
@@ -369,21 +369,27 @@ class Interpreter:
                 return _NyxList([convert_to_nyx(item) for item in value])
             return value
 
+        def matches(value, expected):
+            return {
+                "Numeric": lambda item: type(item) in (int, float),
+                "Integer": lambda item: type(item) is int,
+                "Float": lambda item: type(item) is float,
+                "String": lambda item: type(item) is str,
+                "Boolean": lambda item: type(item) is bool,
+                "List": lambda item: isinstance(item, _NyxList),
+                "Null": lambda item: item is None,
+                "Any": lambda item: True,
+            }[expected](value)
+
         def invoke(arguments, token):
+            for index, (value, expected) in enumerate(zip(arguments, parameter_types), start=1):
+                if not matches(value, expected):
+                    self._runtime_error(token, f"External function '{name}' expects {expected} argument {index}.")
             try:
                 result = implementation(*(convert_to_host(value) for value in arguments))
             except Exception as exc:
                 self._runtime_error(token, f"External function '{name}' failed: {exc}.")
-            valid = {
-                "Numeric": lambda value: type(value) in (int, float),
-                "Integer": lambda value: type(value) is int,
-                "Float": lambda value: type(value) is float,
-                "String": lambda value: type(value) is str,
-                "Boolean": lambda value: type(value) is bool,
-                "List": lambda value: isinstance(value, (list, _NyxList)),
-                "Null": lambda value: value is None,
-                "Any": lambda value: True,
-            }[return_type](result)
+            valid = matches(result, return_type) if return_type != "List" else isinstance(result, (list, _NyxList))
             if not valid:
                 self._runtime_error(token, f"External function '{name}' violated its declared {return_type} return contract.")
             return convert_to_nyx(result)
