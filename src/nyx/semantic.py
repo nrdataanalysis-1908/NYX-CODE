@@ -1,5 +1,9 @@
 """Static semantic analysis and conservative type inference for NYX 0.8."""
 from dataclasses import dataclass
+from pathlib import Path
+
+from .lexer import Lexer
+from .parser import Parser
 
 from .ast_nodes import (
     AssignStatement, Binary, BlockStatement, Call, ExpressionStatement,
@@ -19,6 +23,8 @@ class TypeInfo:
     arity: int | None = None
     callable_name: str | None = None
     module_name: str | None = None
+    return_type: "TypeInfo | None" = None
+    module_members: tuple[tuple[str, "TypeInfo"], ...] | None = None
 
 
 INTEGER = TypeInfo("Integer")
@@ -82,6 +88,22 @@ def _contains_float(type_info):
     return type_info.name == "Union" and FLOAT in type_info.members
 
 
+def _contains_nested_return(statement):
+    if isinstance(statement, ReturnStatement):
+        return True
+    if isinstance(statement, BlockStatement):
+        return any(_contains_nested_return(child) for child in statement.statements)
+    if isinstance(statement, IfStatement):
+        return (
+            _contains_nested_return(statement.then_branch)
+            or (statement.else_branch is not None and _contains_nested_return(statement.else_branch))
+        )
+    if isinstance(statement, (WhileStatement, ForStatement)):
+        return _contains_nested_return(statement.body)
+    # A nested function owns its own return statements.
+    return False
+
+
 class SemanticAnalyzer:
     """Validate statically knowable rules without replacing runtime checks."""
 
@@ -99,11 +121,15 @@ class SemanticAnalyzer:
         "stats": {"mean": (1, FLOAT), "median": (1, UNKNOWN), "variance": (1, FLOAT), "standard_deviation": (1, FLOAT)},
     }
 
-    def __init__(self, allow_project_modules=False):
+    def __init__(self, allow_project_modules=False, source_path=None, module_cache=None, loading_modules=None):
         self.allow_project_modules = allow_project_modules
+        self.source_path = Path(source_path).resolve() if source_path is not None else None
+        self.module_cache = module_cache if module_cache is not None else {}
+        self.loading_modules = loading_modules if loading_modules is not None else set()
         self.scopes = [{}]
         self.function_depth = 0
         self.function_closures = []
+        self.return_types = []
         self.pending_names = []
 
     def analyze(self, statements):
@@ -152,18 +178,21 @@ class SemanticAnalyzer:
     def _statement(self, statement):
         if isinstance(statement, ImportStatement):
             name = statement.module.lexeme
-            if name not in self._MODULES and not self.allow_project_modules:
+            if name in self._MODULES:
+                module_type = TypeInfo("Module", module_name=name)
+            elif self.allow_project_modules:
+                module_type = self._load_project_module(name, statement.module)
+            else:
                 self._error(statement.module, f"Module '{name}' was not found.")
-            self._declare(statement.module, TypeInfo("Module", module_name=name))
+            self._declare(statement.module, module_type)
         elif isinstance(statement, LetStatement):
             self._declare(statement.name, self._infer(statement.initializer))
         elif isinstance(statement, FunctionStatement):
-            self._declare(
-                statement.name,
-                TypeInfo("Function", arity=len(statement.parameters),
-                         callable_name=statement.name.lexeme),
-            )
+            function_type = TypeInfo("Function", arity=len(statement.parameters),
+                                     callable_name=statement.name.lexeme)
+            self._declare(statement.name, function_type)
             self.function_closures.append(tuple(self.scopes))
+            self.return_types.append([])
             self.scopes.append({
                 parameter.lexeme: UNKNOWN
                 for parameter in statement.parameters
@@ -171,15 +200,36 @@ class SemanticAnalyzer:
             self.function_depth += 1
             try:
                 self._statement(statement.body)
+                direct_returns = any(
+                    isinstance(child, ReturnStatement)
+                    for child in statement.body.statements
+                )
+                nested_returns = any(
+                    _contains_nested_return(child)
+                    for child in statement.body.statements
+                    if not isinstance(child, ReturnStatement)
+                )
+                if nested_returns:
+                    inferred_return = UNKNOWN
+                elif direct_returns:
+                    inferred_return = _union(self.return_types[-1])
+                else:
+                    inferred_return = NULL if not self.return_types[-1] else UNKNOWN
+                self.scopes[-2][statement.name.lexeme] = TypeInfo(
+                    "Function", arity=len(statement.parameters),
+                    callable_name=statement.name.lexeme, return_type=inferred_return,
+                )
             finally:
                 self.function_depth -= 1
                 self.scopes.pop()
                 self.function_closures.pop()
+                self.return_types.pop()
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
-            if statement.value is not None:
-                self._infer(statement.value)
+            return_type = self._infer(statement.value) if statement.value is not None else NULL
+            if self.return_types:
+                self.return_types[-1].append(return_type)
         elif isinstance(statement, AssignStatement):
             self._assign(statement.name, self._infer(statement.value))
         elif isinstance(statement, IndexAssign):
@@ -246,11 +296,14 @@ class SemanticAnalyzer:
             module_type = self._infer(expression.object)
             if module_type.name != "Module":
                 self._error(expression.name, "Qualified member access requires an imported module.")
-            if module_type.module_name not in self._MODULES:
-                if self.allow_project_modules:
-                    return UNKNOWN
-                self._error(expression.name, "Qualified member access requires a known imported module.")
             member_name = expression.name.lexeme
+            if module_type.module_name not in self._MODULES:
+                if module_type.module_members is None:
+                    return UNKNOWN
+                members = dict(module_type.module_members)
+                if member_name not in members:
+                    self._error(expression.name, f"Module '{module_type.module_name}' has no public member '{member_name}'.")
+                return members[member_name]
             members = self._MODULES[module_type.module_name]
             if member_name not in members:
                 self._error(expression.name, f"Module '{module_type.module_name}' has no public member '{member_name}'.")
@@ -387,7 +440,50 @@ class SemanticAnalyzer:
             if list_type.name == "List" and list_type.element:
                 return list_type.element
             return UNKNOWN
+        if callee_type.return_type is not None:
+            return callee_type.return_type
         return UNKNOWN
+
+    def _load_project_module(self, name, token):
+        if self.source_path is None:
+            self._error(token, f"Project module '{name}' requires a source file path.")
+        if not name.isidentifier() or "." in name:
+            self._error(token, f"Invalid project module name '{name}'.")
+        root = self.source_path.parent.resolve()
+        candidates = (root / f"{name}.nyx", root / name / "__init__.nyx")
+        module_path = None
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            try:
+                resolved.relative_to(root)
+            except ValueError:
+                continue
+            if resolved.is_file():
+                module_path = resolved
+                break
+        if module_path is None:
+            self._error(token, f"Project module '{name}' was not found.")
+        cache_key = str(module_path)
+        if cache_key in self.module_cache:
+            return TypeInfo("Module", module_name=name, module_members=self.module_cache[cache_key])
+        if cache_key in self.loading_modules:
+            return TypeInfo("Module", module_name=name, module_members=None)
+        self.loading_modules.add(cache_key)
+        try:
+            source = module_path.read_text(encoding="utf-8-sig")
+            statements = Parser(Lexer(source).scan_tokens()).parse()
+            analyzer = SemanticAnalyzer(
+                allow_project_modules=True, source_path=module_path,
+                module_cache=self.module_cache, loading_modules=self.loading_modules,
+            )
+            analyzer.analyze(statements)
+            members = tuple(analyzer.scopes[0].items())
+            self.module_cache[cache_key] = members
+            return TypeInfo("Module", module_name=name, module_members=members)
+        except (OSError, UnicodeError) as exc:
+            self._error(token, f"Could not inspect project module '{name}': {exc}")
+        finally:
+            self.loading_modules.discard(cache_key)
 
     def _require_numeric(self, type_info, token, comparison=False):
         if type_info != UNKNOWN and not _is_numeric(type_info):

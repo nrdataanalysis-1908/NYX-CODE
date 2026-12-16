@@ -2,7 +2,7 @@ name: NYX test suite
 
 on:
   push:
-    branches: [main, nrdataanalysis-1908-patch-1]
+    branches: [main, nrdataanalysis-1908-patch-1, 'feature/nyx-*']
   pull_request:
     branches: [main]
 

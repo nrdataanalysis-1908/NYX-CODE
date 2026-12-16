@@ -11,7 +11,7 @@ def run(source: str, output=print, source_path=None) -> None:
     """Tokenize, analyze, and execute source; source_path enables local imports."""
     tokens = Lexer(source).scan_tokens()
     statements = Parser(tokens).parse()
-    SemanticAnalyzer(allow_project_modules=source_path is not None).analyze(statements)
+    SemanticAnalyzer(allow_project_modules=source_path is not None, source_path=source_path).analyze(statements)
     Interpreter(output=output, source_path=source_path).interpret(statements)
 
 
