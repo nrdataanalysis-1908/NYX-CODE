@@ -109,7 +109,7 @@ class ModuleLoader:
                 module_loader=self,
             )
             module_interpreter.interpret(statements)
-            module = _NyxModule(name, module_interpreter.scopes[0])
+            module = _NyxModule(name, {key: value for key, value in module_interpreter.scopes[0].items() if not key.startswith("_")})
             self.cache[module_path] = module
             return module
         except (OSError, UnicodeError) as exc:
@@ -214,8 +214,9 @@ class Interpreter:
     def _execute(self, statement):
         if isinstance(statement, ImportStatement):
             name = statement.module.lexeme
-            if name in self.scopes[-1]:
-                self._runtime_error(statement.module, f"Name '{name}' is already declared in this scope.")
+            binding = statement.alias.lexeme if statement.alias is not None else name
+            if binding in self.scopes[-1]:
+                self._runtime_error(statement.alias or statement.module, f"Name '{binding}' is already declared in this scope.")
             if name in self.modules:
                 module = self.modules[name]
             else:
@@ -223,7 +224,7 @@ class Interpreter:
                     module = self.module_loader.load(name, self.source_path, self.output)
                 except RuntimeNyxError as exc:
                     self._runtime_error(statement.module, str(exc))
-            self.scopes[-1][name] = module
+            self.scopes[-1][binding] = module
         elif isinstance(statement, LetStatement):
             scope, name = self.scopes[-1], statement.name.lexeme
             if name in scope: self._runtime_error(statement.name, f"Variable '{name}' is already declared in this scope.")
