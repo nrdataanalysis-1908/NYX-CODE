@@ -8,7 +8,7 @@ from .lexer import Lexer
 from .parser import Parser
 from .semantic import SemanticAnalyzer
 from .ast_nodes import (
-    AssignStatement, Binary, BlockStatement, Call, ExpressionStatement, ForStatement, FunctionStatement, Grouping, ImportStatement, Index, IndexAssign, ListLiteral, MemberAccess,
+    AssignStatement, Binary, BlockStatement, Call, ExpressionStatement, ExternalModuleStatement, ForStatement, FunctionStatement, Grouping, ImportStatement, Index, IndexAssign, ListLiteral, MemberAccess,
     IfStatement, LetStatement, Literal, PrintStatement, ReturnStatement,
     Unary, Variable, WhileStatement,
 )
@@ -125,11 +125,12 @@ class ModuleLoader:
 
 
 class Interpreter:
-    def __init__(self, output=print, source_path=None, module_loader=None):
+    def __init__(self, output=print, source_path=None, module_loader=None, external_functions=None):
         self.scopes: list[dict[str, object]] = [{}]
         self.output = output
         self.source_path = Path(source_path).resolve() if source_path is not None else None
         self.module_loader = module_loader or ModuleLoader()
+        self.external_functions = dict(external_functions or {})
         self.modules = self._build_standard_modules()
         self.builtins = {
             "len": _NativeFunction("len", 1, self._builtin_len),
@@ -212,7 +213,26 @@ class Interpreter:
             raise RuntimeNyxError("Return statement used outside a function.")
 
     def _execute(self, statement):
-        if isinstance(statement, ImportStatement):
+        if isinstance(statement, ExternalModuleStatement):
+            module_name = statement.name.lexeme
+            if module_name in self.scopes[-1]:
+                self._runtime_error(statement.name, f"Name '{module_name}' is already declared in this scope.")
+            members = {}
+            for contract in statement.functions:
+                qualified_name = f"{module_name}.{contract.name.lexeme}"
+                implementation = self.external_functions.get(qualified_name)
+                if implementation is None:
+                    def missing(*args, name=qualified_name):
+                        raise RuntimeError(f"External function '{name}' has no runtime binding.")
+                    implementation = missing
+                elif not callable(implementation):
+                    self._runtime_error(contract.name, f"Runtime binding for '{qualified_name}' must be callable.")
+                members[contract.name.lexeme] = _NativeFunction(
+                    qualified_name, len(contract.parameters),
+                    self._external_adapter(qualified_name, implementation, tuple(token.lexeme for _, token in contract.parameters), contract.return_type.lexeme),
+                )
+            self.scopes[-1][module_name] = _NyxModule(module_name, members)
+        elif isinstance(statement, ImportStatement):
             name = statement.module.lexeme
             binding = statement.alias.lexeme if statement.alias is not None else name
             if binding in self.scopes[-1]:
@@ -337,6 +357,43 @@ class Interpreter:
             return None
         finally:
             self.scopes = previous_scopes
+
+    def _external_adapter(self, name, implementation, parameter_types, return_type):
+        def convert_to_host(value):
+            if isinstance(value, _NyxList):
+                return [convert_to_host(item) for item in value.items]
+            return value
+
+        def convert_to_nyx(value):
+            if isinstance(value, list):
+                return _NyxList([convert_to_nyx(item) for item in value])
+            return value
+
+        def matches(value, expected):
+            return {
+                "Numeric": lambda item: type(item) in (int, float),
+                "Integer": lambda item: type(item) is int,
+                "Float": lambda item: type(item) is float,
+                "String": lambda item: type(item) is str,
+                "Boolean": lambda item: type(item) is bool,
+                "List": lambda item: isinstance(item, _NyxList),
+                "Null": lambda item: item is None,
+                "Any": lambda item: True,
+            }[expected](value)
+
+        def invoke(arguments, token):
+            for index, (value, expected) in enumerate(zip(arguments, parameter_types), start=1):
+                if not matches(value, expected):
+                    self._runtime_error(token, f"External function '{name}' expects {expected} argument {index}.")
+            try:
+                result = implementation(*(convert_to_host(value) for value in arguments))
+            except Exception as exc:
+                self._runtime_error(token, f"External function '{name}' failed: {exc}.")
+            valid = matches(result, return_type) if return_type != "List" else isinstance(result, (list, _NyxList))
+            if not valid:
+                self._runtime_error(token, f"External function '{name}' violated its declared {return_type} return contract.")
+            return convert_to_nyx(result)
+        return invoke
 
     def _builtin_len(self, arguments, token):
         value = arguments[0]

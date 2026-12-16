@@ -8,6 +8,7 @@ _KEYWORDS = {
     "fn": TokenType.FN, "return": TokenType.RETURN,
     "if": TokenType.IF, "else": TokenType.ELSE, "while": TokenType.WHILE,
     "for": TokenType.FOR, "in": TokenType.IN, "import": TokenType.IMPORT, "as": TokenType.AS,
+    "extern": TokenType.EXTERN,
     "true": TokenType.TRUE, "false": TokenType.FALSE, "null": TokenType.NULL,
     "and": TokenType.AND, "or": TokenType.OR, "not": TokenType.NOT,
 }
@@ -52,12 +53,13 @@ class Lexer:
     def _scan_token(self):
         char = self._advance()
         single = {
-            "+": TokenType.PLUS, "-": TokenType.MINUS, "*": TokenType.STAR,
+            "+": TokenType.PLUS, "*": TokenType.STAR,
             "/": TokenType.SLASH, "%": TokenType.PERCENT,
             "(": TokenType.LEFT_PAREN, ")": TokenType.RIGHT_PAREN,
             "[": TokenType.LEFT_BRACKET, "]": TokenType.RIGHT_BRACKET,
             "{": TokenType.LEFT_BRACE, "}": TokenType.RIGHT_BRACE,
             ",": TokenType.COMMA, ";": TokenType.SEMICOLON, ".": TokenType.DOT,
+            ":": TokenType.COLON,
         }
         if char in single: self._add(single[char])
         elif char == "=": self._add(TokenType.EQUAL_EQUAL if self._match("=") else TokenType.EQUAL)
@@ -66,6 +68,7 @@ class Lexer:
             else: self._error("Use 'not' for logical negation; bare '!' is not supported.")
         elif char == "<": self._add(TokenType.LESS_EQUAL if self._match("=") else TokenType.LESS)
         elif char == ">": self._add(TokenType.GREATER_EQUAL if self._match("=") else TokenType.GREATER)
+        elif char == "-": self._add(TokenType.ARROW if self._match(">") else TokenType.MINUS)
         elif char in " \r\t\n": return
         elif char == "#":
             while self._peek() not in ("\n", "\0"): self._advance()
