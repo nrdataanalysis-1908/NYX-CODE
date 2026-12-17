@@ -165,13 +165,13 @@ def test_project_module_unknown_member_is_rejected_at_runtime(tmp_path):
 
 def test_explicit_exported_value_and_function_are_public(tmp_path):
     (tmp_path / "geometry.nyx").write_text(
-        "export let unit = 12\\n"
-        "export fn area(side) { return side * side }\\n",
+        "export let unit = 12\n"
+        "export fn area(side) { return side * side }\n",
         encoding="utf-8",
     )
     output = []
     run(
-        "import geometry\\nprint(geometry.area(5))\\nprint(geometry.unit)",
+        "import geometry\nprint(geometry.area(5))\nprint(geometry.unit)",
         output=output.append,
         source_path=tmp_path / "main.nyx",
     )
@@ -180,14 +180,14 @@ def test_explicit_exported_value_and_function_are_public(tmp_path):
 
 def test_private_members_remain_usable_inside_their_module(tmp_path):
     (tmp_path / "geometry.nyx").write_text(
-        "private let factor = 3\\n"
-        "private fn square(value) { return value * value }\\n"
-        "export fn scaled_square(value) { return square(value) * factor }\\n",
+        "private let factor = 3\n"
+        "private fn square(value) { return value * value }\n"
+        "export fn scaled_square(value) { return square(value) * factor }\n",
         encoding="utf-8",
     )
     output = []
     run(
-        "import geometry\\nprint(geometry.scaled_square(4))",
+        "import geometry\nprint(geometry.scaled_square(4))",
         output=output.append,
         source_path=tmp_path / "main.nyx",
     )
@@ -197,13 +197,13 @@ def test_private_members_remain_usable_inside_their_module(tmp_path):
 @pytest.mark.parametrize("member", ["factor", "square"])
 def test_private_project_module_members_are_hidden_from_importers(tmp_path, member):
     (tmp_path / "geometry.nyx").write_text(
-        "private let factor = 3\\n"
-        "private fn square(value) { return value * value }\\n",
+        "private let factor = 3\n"
+        "private fn square(value) { return value * value }\n",
         encoding="utf-8",
     )
     with pytest.raises(SemanticError, match=f"has no public member '{member}'"):
         run(
-            f"import geometry\\nprint(geometry.{member})",
+            f"import geometry\nprint(geometry.{member})",
             output=lambda value: None,
             source_path=tmp_path / "main.nyx",
         )
@@ -211,7 +211,7 @@ def test_private_project_module_members_are_hidden_from_importers(tmp_path, memb
 
 def test_visibility_modifiers_are_rejected_inside_function_bodies(tmp_path):
     (tmp_path / "geometry.nyx").write_text(
-        "fn outer() { private let hidden = 1 }\\n",
+        "fn outer() { private let hidden = 1 }\n",
         encoding="utf-8",
     )
     with pytest.raises(SemanticError, match="only valid on module-level declarations"):
@@ -224,7 +224,7 @@ def test_visibility_modifiers_are_rejected_inside_function_bodies(tmp_path):
 
 def test_visibility_modifiers_cannot_be_combined(tmp_path):
     (tmp_path / "geometry.nyx").write_text(
-        "export private let hidden = 1\\n",
+        "export private let hidden = 1\n",
         encoding="utf-8",
     )
     with pytest.raises(ParseError, match="cannot combine 'export' and 'private'"):
@@ -237,12 +237,12 @@ def test_visibility_modifiers_cannot_be_combined(tmp_path):
 
 def test_legacy_project_module_members_remain_public(tmp_path):
     (tmp_path / "legacy.nyx").write_text(
-        "let value = 7\\nfn double(item) { return item * 2 }\\n",
+        "let value = 7\nfn double(item) { return item * 2 }\n",
         encoding="utf-8",
     )
     output = []
     run(
-        "import legacy\\nprint(legacy.value)\\nprint(legacy.double(6))",
+        "import legacy\nprint(legacy.value)\nprint(legacy.double(6))",
         output=output.append,
         source_path=tmp_path / "main.nyx",
     )
