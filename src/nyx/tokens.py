@@ -14,6 +14,8 @@ class TokenType(Enum):
     FOR = auto()
     IN = auto()
     IMPORT = auto()
+    EXPORT = auto()
+    PRIVATE = auto()
     TRUE = auto()
     FALSE = auto()
     NULL = auto()

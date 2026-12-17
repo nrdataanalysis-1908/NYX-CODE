@@ -8,6 +8,7 @@ _KEYWORDS = {
     "fn": TokenType.FN, "return": TokenType.RETURN,
     "if": TokenType.IF, "else": TokenType.ELSE, "while": TokenType.WHILE,
     "for": TokenType.FOR, "in": TokenType.IN, "import": TokenType.IMPORT,
+    "export": TokenType.EXPORT, "private": TokenType.PRIVATE,
     "true": TokenType.TRUE, "false": TokenType.FALSE, "null": TokenType.NULL,
     "and": TokenType.AND, "or": TokenType.OR, "not": TokenType.NOT,
 }

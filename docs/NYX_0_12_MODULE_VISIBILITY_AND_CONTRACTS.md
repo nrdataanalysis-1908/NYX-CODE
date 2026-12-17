@@ -1,0 +1,98 @@
+# NYX 0.12 — Module Visibility and Contracts
+
+- Milestone: NYX 0.12
+- Status: Design baseline
+- Scope: Explicit module exports, private declarations, import aliases, and conservative parameter inference
+- Compatibility target: Preserve existing NYX 0.8–0.11 programs
+
+## 1. Goals
+
+NYX 0.12 makes project-module interfaces explicit and gives the semantic analyzer a reliable contract for cross-module calls. The runtime namespace and static interface must agree: a member hidden from importers must not be reachable through qualified access.
+
+## 2. Visibility model
+
+- Existing modules without visibility modifiers retain the NYX 0.11 behavior: top-level declarations are public.
+- The `export` modifier explicitly marks a top-level `let` or `fn` declaration as public.
+- The `private` modifier explicitly marks a top-level declaration as module-local.
+- A declaration cannot combine `export` and `private`.
+- Visibility modifiers are valid only at module top level; using them inside a function or block is a semantic error.
+- Duplicate declarations remain errors under the existing scope rules.
+- Private declarations remain usable by other declarations inside their own module.
+
+This compatibility rule avoids silently hiding existing top-level members in current projects.
+
+## 3. Import aliases
+
+Add the syntax:
+
+```nyx
+import geometry as geo
+print(geo.area(4, 5))
+```
+
+The alias is the local binding; the original module name remains the resolver target. Aliases do not enable dotted module paths, wildcard imports, or arbitrary reflection.
+
+## 4. Static module contract
+
+A module interface records, per public member:
+- name and visibility;
+- declaration kind (value or function);
+- known value type;
+- function arity;
+- inferred parameter constraints, when soundly derivable;
+- inferred return type, when soundly derivable.
+
+Unknown or dynamic facts remain Unknown. The analyzer must not turn an absence of evidence into a type guarantee.
+
+## 5. Parameter inference
+
+Parameter inference is conservative and constraint-based:
+- collect constraints from operations and calls within the function body;
+- combine compatible constraints across branches;
+- retain Unknown when paths disagree or are insufficiently constrained;
+- report a contradiction only when every relevant execution would violate a statically established requirement;
+- do not infer a concrete parameter type merely from one call site;
+- do not specialize a module function globally based on the importing program.
+
+This keeps module contracts independent of import order and call order.
+
+## 6. Interprocedural analysis
+
+- Analyze function bodies using their declared/inferred parameter constraints.
+- Propagate known return types through direct calls and qualified module calls.
+- Handle recursion and mutually recursive functions with a bounded fixed-point strategy.
+- If convergence is not reached within the documented bound, widen affected results to Unknown.
+- Preserve runtime checks for all Unknown values.
+- Do not execute NYX code during static analysis.
+
+## 7. Runtime alignment
+
+The module loader must construct the runtime module namespace from the same visibility metadata used by semantic analysis. Qualified access to a private member must fail with a source-located module-member diagnostic. Internal references within the defining module remain valid.
+
+## 8. Cache correctness
+
+Static interface cache keys must include the canonical module path and the analysis configuration that affects visibility or type inference. A cache entry must not be reused across incompatible source contents or analysis modes. Runtime module-instance caching remains per program execution as in NYX 0.10.
+
+## 9. Required tests
+
+- Legacy modules continue to expose top-level declarations.
+- Explicit exports are visible to importers.
+- Private values and functions are inaccessible externally but usable internally.
+- Visibility modifiers are rejected outside module top level.
+- Conflicting visibility modifiers are rejected.
+- Import aliases bind the requested local name and preserve module resolution boundaries.
+- Alias collisions produce deterministic diagnostics.
+- Parameter constraints infer numeric/list/boolean requirements only when sound.
+- Contradictory constraints are diagnosed.
+- Recursive and mutually recursive return inference converges or safely widens to Unknown.
+- Static and runtime module namespaces agree.
+- Existing standard-library behavior, module caching, cycle detection, and path confinement remain unchanged.
+
+## 10. Non-goals
+
+- Dotted module paths and relative imports.
+- Wildcard imports.
+- Type annotations, generics, overloads, or user-defined classes.
+- External/native plugin loading.
+- Whole-program optimization or execution during analysis.
+- GitHub Linguist, editor syntax highlighting, or VS Code integration; those remain a final ecosystem task after the language core stabilizes.

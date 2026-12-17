@@ -109,7 +109,18 @@ class ModuleLoader:
                 module_loader=self,
             )
             module_interpreter.interpret(statements)
-            module = _NyxModule(name, module_interpreter.scopes[0])
+            private_names = {
+                statement.name.lexeme
+                for statement in statements
+                if isinstance(statement, (LetStatement, FunctionStatement))
+                and statement.visibility == "private"
+            }
+            public_members = {
+                member_name: value
+                for member_name, value in module_interpreter.scopes[0].items()
+                if member_name not in private_names
+            }
+            module = _NyxModule(name, public_members)
             self.cache[module_path] = module
             return module
         except (OSError, UnicodeError) as exc:
