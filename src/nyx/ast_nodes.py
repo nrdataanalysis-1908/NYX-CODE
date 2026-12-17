@@ -45,6 +45,7 @@ class Call:
 class LetStatement:
     name: Token
     initializer: object
+    visibility: str = "implicit"
 @dataclass(frozen=True, slots=True)
 class AssignStatement:
     name: Token
@@ -71,6 +72,7 @@ class FunctionStatement:
     name: Token
     parameters: list[Token]
     body: BlockStatement
+    visibility: str = "implicit"
 @dataclass(frozen=True, slots=True)
 class ReturnStatement:
     keyword: Token

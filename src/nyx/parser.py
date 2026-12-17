@@ -18,6 +18,16 @@ class Parser:
         return statements
 
     def _statement(self):
+        modifiers = []
+        while self._match(TokenType.EXPORT, TokenType.PRIVATE):
+            modifiers.append(self._previous())
+        if len(modifiers) > 1:
+            if len({token.type for token in modifiers}) > 1:
+                self._error(modifiers[-1], "A declaration cannot combine 'export' and 'private'.")
+            self._error(modifiers[-1], "A declaration may have only one visibility modifier.")
+        visibility = modifiers[0].lexeme if modifiers else "implicit"
+        if modifiers and not self._check(TokenType.LET, TokenType.FN):
+            self._error(modifiers[0], "Visibility modifiers can only precede a top-level 'let' or 'fn' declaration.")
         if self._match(TokenType.IMPORT):
             keyword = self._previous()
             module = self._consume(TokenType.IDENTIFIER, "Expected a module name after 'import'.")
@@ -34,7 +44,7 @@ class Parser:
             if len({p.lexeme for p in parameters}) != len(parameters):
                 self._error(self._previous(), "A parameter cannot be declared more than once.")
             self._consume(TokenType.RIGHT_PAREN, "Expected ')' after parameters.")
-            return FunctionStatement(name, parameters, self._block())
+            return FunctionStatement(name, parameters, self._block(), visibility)
         if self._match(TokenType.RETURN):
             keyword = self._previous()
             value = None if self._check(TokenType.RIGHT_BRACE, TokenType.EOF) or self._peek().type == TokenType.SEMICOLON or self._peek().line > keyword.line else self._expression()
@@ -45,7 +55,7 @@ class Parser:
             self._consume(TokenType.EQUAL, "Expected '=' after the variable name.")
             value = self._expression()
             self._consume_terminator("Expected ';' or a line break after the declaration.")
-            return LetStatement(name, value)
+            return LetStatement(name, value, visibility)
         if self._match(TokenType.PRINT):
             self._consume(TokenType.LEFT_PAREN, "Expected '(' after 'print'.")
             value = self._expression()

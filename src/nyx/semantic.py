@@ -131,6 +131,7 @@ class SemanticAnalyzer:
         self.function_closures = []
         self.return_types = []
         self.pending_names = []
+        self.block_depth = 0
 
     def analyze(self, statements):
         for statement in statements:
@@ -175,6 +176,10 @@ class SemanticAnalyzer:
                 return
         self._error(token, f"Cannot assign to undefined variable '{name}'.")
 
+    def _validate_visibility(self, statement):
+        if statement.visibility != "implicit" and (self.block_depth > 0 or self.function_depth > 0):
+            self._error(statement.name, "Visibility modifiers are only valid on module-level declarations.")
+
     def _statement(self, statement):
         if isinstance(statement, ImportStatement):
             name = statement.module.lexeme
@@ -186,8 +191,10 @@ class SemanticAnalyzer:
                 self._error(statement.module, f"Module '{name}' was not found.")
             self._declare(statement.module, module_type)
         elif isinstance(statement, LetStatement):
+            self._validate_visibility(statement)
             self._declare(statement.name, self._infer(statement.initializer))
         elif isinstance(statement, FunctionStatement):
+            self._validate_visibility(statement)
             function_type = TypeInfo("Function", arity=len(statement.parameters),
                                      callable_name=statement.name.lexeme)
             self._declare(statement.name, function_type)
@@ -245,10 +252,12 @@ class SemanticAnalyzer:
             self._infer(statement.expression)
         elif isinstance(statement, BlockStatement):
             self.scopes.append({})
+            self.block_depth += 1
             try:
                 for child in statement.statements:
                     self._statement(child)
             finally:
+                self.block_depth -= 1
                 self.scopes.pop()
         elif isinstance(statement, IfStatement):
             self._require_boolean(self._infer(statement.condition), statement.keyword)
@@ -477,7 +486,17 @@ class SemanticAnalyzer:
                 module_cache=self.module_cache, loading_modules=self.loading_modules,
             )
             analyzer.analyze(statements)
-            members = tuple(analyzer.scopes[0].items())
+            private_names = {
+                statement.name.lexeme
+                for statement in statements
+                if isinstance(statement, (LetStatement, FunctionStatement))
+                and statement.visibility == "private"
+            }
+            members = tuple(
+                (member_name, member_type)
+                for member_name, member_type in analyzer.scopes[0].items()
+                if member_name not in private_names
+            )
             self.module_cache[cache_key] = members
             return TypeInfo("Module", module_name=name, module_members=members)
         except (OSError, UnicodeError) as exc:
