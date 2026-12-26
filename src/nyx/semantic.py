@@ -189,7 +189,8 @@ class SemanticAnalyzer:
                 module_type = self._load_project_module(name, statement.module)
             else:
                 self._error(statement.module, f"Module '{name}' was not found.")
-            self._declare(statement.module, module_type)
+            binding = statement.alias or statement.module
+            self._declare(binding, module_type)
         elif isinstance(statement, LetStatement):
             self._validate_visibility(statement)
             self._declare(statement.name, self._infer(statement.initializer))
