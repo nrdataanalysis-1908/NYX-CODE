@@ -458,7 +458,14 @@ class SemanticAnalyzer:
             return UNKNOWN
         if callee_type.parameter_constraints is not None:
             for argument_type, constraints in zip(argument_types, callee_type.parameter_constraints):
-                self._validate_parameter_argument(argument_type, constraints, expression.paren, name)
+                if argument_type.name == "Parameter":
+                    # A caller parameter forwarded to a constrained callee
+                    # inherits that requirement. This propagates contracts
+                    # through known call edges without specializing call sites.
+                    for constraint in constraints:
+                        self._record_parameter_constraint(argument_type, constraint)
+                else:
+                    self._validate_parameter_argument(argument_type, constraints, expression.paren, name)
         if callee_type.return_type is not None:
             return callee_type.return_type
         return UNKNOWN
