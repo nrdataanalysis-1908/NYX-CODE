@@ -210,7 +210,7 @@ class SemanticAnalyzer:
             self.function_constraint_registry[statement.name.lexeme] = (
                 tuple(parameter.lexeme for parameter in statement.parameters),
                 function_constraints,
-                self.scopes[-2],
+                self.scopes[-1],
             )
             self.parameter_constraints.append(function_constraints)
             self.scopes.append({
