@@ -65,6 +65,7 @@ This keeps module contracts independent of import order and call order.
 - Preserve parameter constraints observed directly inside recursive and mutually recursive function bodies.
 - Propagate known parameter constraints across statically resolved local call edges, including multi-hop forwarding chains; unresolved forward references remain conservative.
 - Solve known local parameter-contract call edges with a bounded fixed-point pass, including forward declarations and recursive forwarding.
+- Key local function-contract records by lexical scope identity as well as function name, preventing nested declarations with identical names from overwriting one another.
 - Keep recursive return types as Unknown when control-flow or recursive dependencies prevent a sound local inference.
 - Cover recursive return paths that remain dynamic until runtime, preventing speculative return-type guarantees.
 - Preserve runtime checks for all Unknown values.
