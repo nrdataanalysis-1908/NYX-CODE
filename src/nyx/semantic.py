@@ -516,7 +516,9 @@ class SemanticAnalyzer:
 
     def _record_parameter_constraint(self, type_info, constraint):
         if type_info.name == "Parameter" and self.parameter_constraints:
-            self.parameter_constraints[-1].setdefault(type_info.callable_name, set()).add(constraint)
+            constraints = self.parameter_constraints[-1]
+            if type_info.callable_name in constraints:
+                constraints[type_info.callable_name].add(constraint)
 
     def _validate_parameter_argument(self, type_info, constraints, token, function_name):
         checks = {
