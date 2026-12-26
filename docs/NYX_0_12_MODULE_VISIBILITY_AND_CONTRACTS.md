@@ -23,7 +23,7 @@ This compatibility rule avoids silently hiding existing top-level members in cur
 
 ## 3. Import aliases
 
-Add the syntax:
+Implemented syntax:
 
 ```nyx
 import geometry as geo
