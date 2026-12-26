@@ -49,7 +49,7 @@ Unknown or dynamic facts remain Unknown. The analyzer must not turn an absence o
 Parameter inference is conservative and constraint-based:
 - collect numeric, boolean, integer, and list constraints from operations within the function body;\n- propagate inferred parameter constraints through local and imported project-module calls;
 - combine compatible constraints across branches;
-- retain Unknown when paths disagree or are insufficiently constrained;
+- retain Unknown when paths disagree or are insufficiently constrained;\n- treat forwarded values from an unconstrained caller as Unknown rather than rejecting them prematurely;
 - report a contradiction only when every relevant execution would violate a statically established requirement;
 - do not infer a concrete parameter type merely from one call site;
 - do not specialize a module function globally based on the importing program.
