@@ -604,6 +604,16 @@ class SemanticAnalyzer:
                     continue
                 if resolved.get(function_key) != return_type:
                     resolved[function_key] = return_type
+                    function_name, scope, base_types = self.function_return_registry[function_key]
+                    current = scope.get(function_name)
+                    if current is not None and current.function_key == function_key:
+                        scope[function_name] = TypeInfo(
+                            "Function", arity=current.arity,
+                            callable_name=current.callable_name,
+                            return_type=_union((*base_types, return_type)),
+                            parameter_constraints=current.parameter_constraints,
+                            function_key=function_key,
+                        )
                     changed = True
             if not changed:
                 break
