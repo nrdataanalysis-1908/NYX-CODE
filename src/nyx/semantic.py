@@ -136,6 +136,7 @@ class SemanticAnalyzer:
         self.parameter_constraints = []
         self.function_constraint_registry = {}
         self.pending_parameter_calls = []
+        self.pending_parameter_validations = []
 
     def analyze(self, statements):
         for statement in statements:
@@ -490,6 +491,8 @@ class SemanticAnalyzer:
             if list_type.name == "List" and list_type.element:
                 return list_type.element
             return UNKNOWN
+        if name in self.function_constraint_registry:
+            self.pending_parameter_validations.append((name, tuple(argument_types), expression.paren))
         if callee_type.parameter_constraints is not None:
             for argument_type, constraints in zip(argument_types, callee_type.parameter_constraints):
                 if argument_type.name == "Parameter":
@@ -576,6 +579,18 @@ class SemanticAnalyzer:
                     changed = changed or len(caller_constraints[caller_parameter]) != before
             if not changed:
                 break
+        # Validate call sites after all forward and recursive contracts converge.
+        for function_name, argument_types, token in self.pending_parameter_validations:
+            target = self.function_constraint_registry.get(function_name)
+            if target is None:
+                continue
+            parameter_names, constraints, _scope = target
+            for argument_type, parameter_name in zip(argument_types, parameter_names):
+                if argument_type.name == "Parameter":
+                    continue
+                self._validate_parameter_argument(
+                    argument_type, constraints[parameter_name], token, function_name
+                )
         # Publish the converged contracts back into the function symbols.
         for function_name, (parameter_names, constraints, scope) in self.function_constraint_registry.items():
             current = scope.get(function_name)
