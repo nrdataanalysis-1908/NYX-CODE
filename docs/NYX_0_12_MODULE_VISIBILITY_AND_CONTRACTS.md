@@ -1,7 +1,7 @@
 # NYX 0.12 — Module Visibility and Contracts
 
 - Milestone: NYX 0.12
-- Status: In progress — import aliases and conservative parameter constraints implemented
+- Status: In progress — import aliases, conservative parameter constraints, and recursive parameter-contract regression coverage implemented
 - Scope: Explicit module exports, private declarations, import aliases, and conservative parameter inference
 - Compatibility target: Preserve existing NYX 0.8–0.11 programs
 
@@ -62,8 +62,8 @@ This keeps module contracts independent of import order and call order.
 
 - Analyze function bodies using their declared/inferred parameter constraints.
 - Propagate known return types through direct calls and qualified module calls.
-- Handle recursion and mutually recursive functions with a bounded fixed-point strategy.
-- If convergence is not reached within the documented bound, widen affected results to Unknown.
+- Preserve parameter constraints observed directly inside recursive and mutually recursive function bodies.
+- Keep recursive return types as Unknown when control-flow or recursive dependencies prevent a sound local inference; a bounded interprocedural fixed-point pass remains future work.
 - Preserve runtime checks for all Unknown values.
 - Do not execute NYX code during static analysis.
 
