@@ -1,7 +1,7 @@
 # NYX 0.12 — Module Visibility and Contracts
 
 - Milestone: NYX 0.12
-- Status: Design baseline
+- Status: In progress — import aliases and conservative parameter constraints implemented
 - Scope: Explicit module exports, private declarations, import aliases, and conservative parameter inference
 - Compatibility target: Preserve existing NYX 0.8–0.11 programs
 
@@ -47,7 +47,7 @@ Unknown or dynamic facts remain Unknown. The analyzer must not turn an absence o
 ## 5. Parameter inference
 
 Parameter inference is conservative and constraint-based:
-- collect constraints from operations and calls within the function body;
+- collect numeric, boolean, integer, and list constraints from operations within the function body;\n- propagate inferred parameter constraints through local and imported project-module calls;
 - combine compatible constraints across branches;
 - retain Unknown when paths disagree or are insufficiently constrained;
 - report a contradiction only when every relevant execution would violate a statically established requirement;
