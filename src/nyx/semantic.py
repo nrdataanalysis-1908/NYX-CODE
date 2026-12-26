@@ -572,12 +572,13 @@ class SemanticAnalyzer:
         for _ in range(limit):
             changed = False
             for callee_name, forwarded, caller_constraints, call_scopes in self.pending_parameter_calls:
-                target_key = None
-                for scope in reversed(call_scopes):
-                    candidate = scope.get(callee_name) if isinstance(callee_name, str) else None
-                    if candidate is not None and candidate.function_key is not None:
-                        target_key = candidate.function_key
-                        break
+                target_key = callee_name if isinstance(callee_name, tuple) else None
+                if target_key is None:
+                    for scope in reversed(call_scopes):
+                        candidate = scope.get(callee_name)
+                        if candidate is not None and candidate.function_key is not None:
+                            target_key = candidate.function_key
+                            break
                 target = self.function_constraint_registry.get(target_key)
                 if target is None:
                     continue
