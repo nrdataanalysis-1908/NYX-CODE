@@ -189,10 +189,10 @@ def test_nested_same_name_functions_keep_independent_parameter_contracts():
     source = (
         "fn numeric_wrapper(value) { "
         "fn helper(item) { return item + 1 } "
-        "return helper(value) }\\n"
+        "return helper(value) }\n"
         "fn list_wrapper(value) { "
         "fn helper(item) { return len(item) } "
-        "return helper(value) }\\n"
+        "return helper(value) }\n"
         "numeric_wrapper([1, 2])"
     )
     with pytest.raises(SemanticError, match="inferred numeric parameter constraint"):
