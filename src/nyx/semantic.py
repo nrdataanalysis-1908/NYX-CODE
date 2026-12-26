@@ -26,6 +26,7 @@ class TypeInfo:
     return_type: "TypeInfo | None" = None
     module_members: tuple[tuple[str, "TypeInfo"], ...] | None = None
     parameter_constraints: tuple[frozenset[str], ...] | None = None
+    function_key: tuple[int, str] | None = None
 
 
 INTEGER = TypeInfo("Integer")
@@ -202,13 +203,17 @@ class SemanticAnalyzer:
             self._declare(statement.name, self._infer(statement.initializer))
         elif isinstance(statement, FunctionStatement):
             self._validate_visibility(statement)
-            function_type = TypeInfo("Function", arity=len(statement.parameters),
-                                     callable_name=statement.name.lexeme)
+            function_key = (id(self.scopes[-1]), statement.name.lexeme)
+            function_type = TypeInfo(
+                "Function", arity=len(statement.parameters),
+                callable_name=statement.name.lexeme, function_key=function_key,
+            )
             self._declare(statement.name, function_type)
             self.function_closures.append(tuple(self.scopes))
             self.return_types.append([])
             function_constraints = {parameter.lexeme: set() for parameter in statement.parameters}
-            self.function_constraint_registry[statement.name.lexeme] = (
+            self.function_constraint_registry[function_key] = (
+                statement.name.lexeme,
                 tuple(parameter.lexeme for parameter in statement.parameters),
                 function_constraints,
                 self.scopes[-1],
@@ -240,6 +245,7 @@ class SemanticAnalyzer:
                     "Function", arity=len(statement.parameters),
                     callable_name=statement.name.lexeme, return_type=inferred_return,
                     parameter_constraints=tuple(frozenset(function_constraints[p.lexeme]) for p in statement.parameters),
+                    function_key=function_key,
                 )
             finally:
                 self.function_depth -= 1
@@ -422,7 +428,7 @@ class SemanticAnalyzer:
                 )
                 if forwarded:
                     self.pending_parameter_calls.append(
-                        (expression.callee.name.lexeme, forwarded, self.parameter_constraints[-1])
+                        (expression.callee.name.lexeme, forwarded, self.parameter_constraints[-1], tuple(self.scopes))
                     )
             return UNKNOWN
         if callee_type.name != "Function":
@@ -441,7 +447,7 @@ class SemanticAnalyzer:
             )
             if forwarded:
                 self.pending_parameter_calls.append(
-                    (expression.callee.name.lexeme, forwarded, self.parameter_constraints[-1])
+                    (callee_type.function_key, forwarded, self.parameter_constraints[-1], tuple(self.scopes))
                 )
         if callee_type.arity is not None and len(argument_types) != callee_type.arity:
             self._error(
@@ -491,8 +497,8 @@ class SemanticAnalyzer:
             if list_type.name == "List" and list_type.element:
                 return list_type.element
             return UNKNOWN
-        if name in self.function_constraint_registry:
-            self.pending_parameter_validations.append((name, tuple(argument_types), expression.paren))
+        if callee_type.function_key in self.function_constraint_registry:
+            self.pending_parameter_validations.append((callee_type.function_key, tuple(argument_types), expression.paren))
         if callee_type.parameter_constraints is not None:
             for argument_type, constraints in zip(argument_types, callee_type.parameter_constraints):
                 if argument_type.name == "Parameter":
@@ -565,11 +571,17 @@ class SemanticAnalyzer:
         limit = max(1, len(self.function_constraint_registry) * 4)
         for _ in range(limit):
             changed = False
-            for callee_name, forwarded, caller_constraints in self.pending_parameter_calls:
-                target = self.function_constraint_registry.get(callee_name)
+            for callee_name, forwarded, caller_constraints, call_scopes in self.pending_parameter_calls:
+                target_key = None
+                for scope in reversed(call_scopes):
+                    candidate = scope.get(callee_name) if isinstance(callee_name, str) else None
+                    if candidate is not None and candidate.function_key is not None:
+                        target_key = candidate.function_key
+                        break
+                target = self.function_constraint_registry.get(target_key)
                 if target is None:
                     continue
-                parameter_names, target_constraints, _scope = target
+                _function_name, parameter_names, target_constraints, _scope = target
                 for index, caller_parameter in forwarded:
                     if index >= len(parameter_names) or caller_parameter not in caller_constraints:
                         continue
@@ -580,11 +592,11 @@ class SemanticAnalyzer:
             if not changed:
                 break
         # Validate call sites after all forward and recursive contracts converge.
-        for function_name, argument_types, token in self.pending_parameter_validations:
-            target = self.function_constraint_registry.get(function_name)
+        for function_key, argument_types, token in self.pending_parameter_validations:
+            target = self.function_constraint_registry.get(function_key)
             if target is None:
                 continue
-            parameter_names, constraints, _scope = target
+            function_name, parameter_names, constraints, _scope = target
             for argument_type, parameter_name in zip(argument_types, parameter_names):
                 if argument_type.name == "Parameter":
                     continue
@@ -592,9 +604,9 @@ class SemanticAnalyzer:
                     argument_type, constraints[parameter_name], token, function_name
                 )
         # Publish the converged contracts back into the function symbols.
-        for function_name, (parameter_names, constraints, scope) in self.function_constraint_registry.items():
+        for function_key, (function_name, parameter_names, constraints, scope) in self.function_constraint_registry.items():
             current = scope.get(function_name)
-            if current is None or current.name != "Function":
+            if current is None or current.name != "Function" or current.function_key != function_key:
                 continue
             scope[function_name] = TypeInfo(
                 "Function", arity=current.arity, callable_name=current.callable_name,
@@ -602,6 +614,7 @@ class SemanticAnalyzer:
                 parameter_constraints=tuple(
                     frozenset(constraints[name]) for name in parameter_names
                 ),
+                function_key=function_key,
             )
 
     def _record_parameter_constraint(self, type_info, constraint):
