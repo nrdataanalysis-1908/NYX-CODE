@@ -153,3 +153,14 @@ def test_mutually_recursive_functions_execute_with_valid_arguments():
         "print(is_odd(7))"
     )
     assert execute(source) == [True, True]
+
+
+def test_parameter_constraints_propagate_through_forwarded_call_chains():
+    source = (
+        "fn increment(value) { return value + 1 }\\n"
+        "fn relay(value) { return increment(value) }\\n"
+        "fn relay_again(value) { return relay(value) }\\n"
+        'relay_again("not numeric")'
+    )
+    with pytest.raises(SemanticError, match="inferred numeric parameter constraint"):
+        execute(source)
