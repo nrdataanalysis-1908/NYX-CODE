@@ -132,6 +132,9 @@ class SemanticAnalyzer:
         self.function_depth = 0
         self.function_closures = []
         self.return_types = []
+        self.function_key_stack = []
+        self.function_return_registry = {}
+        self.pending_return_calls = []
         self.pending_names = []
         self.block_depth = 0
         self.parameter_constraints = []
@@ -142,6 +145,7 @@ class SemanticAnalyzer:
     def analyze(self, statements):
         for statement in statements:
             self._statement(statement)
+        self._propagate_function_return_types()
         self._propagate_parameter_constraints()
         for token, closure_scopes in self.pending_names:
             if token.lexeme not in self._BUILTINS and not any(
@@ -219,6 +223,7 @@ class SemanticAnalyzer:
                 self.scopes[-1],
             )
             self.parameter_constraints.append(function_constraints)
+            self.function_key_stack.append(function_key)
             self.scopes.append({
                 parameter.lexeme: TypeInfo("Parameter", callable_name=parameter.lexeme)
                 for parameter in statement.parameters
@@ -235,12 +240,16 @@ class SemanticAnalyzer:
                     for child in statement.body.statements
                     if not isinstance(child, ReturnStatement)
                 )
+                base_return_types = tuple(self.return_types[-1])
+                self.function_return_registry[function_key] = (
+                    statement.name.lexeme, self.scopes[-2], base_return_types,
+                )
                 if nested_returns:
                     inferred_return = UNKNOWN
                 elif direct_returns:
-                    inferred_return = _union(self.return_types[-1])
+                    inferred_return = _union(base_return_types)
                 else:
-                    inferred_return = NULL if not self.return_types[-1] else UNKNOWN
+                    inferred_return = NULL if not base_return_types else UNKNOWN
                 self.scopes[-2][statement.name.lexeme] = TypeInfo(
                     "Function", arity=len(statement.parameters),
                     callable_name=statement.name.lexeme, return_type=inferred_return,
@@ -253,12 +262,18 @@ class SemanticAnalyzer:
                 self.function_closures.pop()
                 self.return_types.pop()
                 self.parameter_constraints.pop()
+                self.function_key_stack.pop()
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
-            return_type = self._infer(statement.value) if statement.value is not None else NULL
-            if self.return_types:
-                self.return_types[-1].append(return_type)
+            if isinstance(statement.value, Call) and self.function_key_stack:
+                self.pending_return_calls.append((
+                    self.function_key_stack[-1], statement.value, tuple(self.scopes),
+                ))
+            else:
+                return_type = self._infer(statement.value) if statement.value is not None else NULL
+                if self.return_types:
+                    self.return_types[-1].append(return_type)
         elif isinstance(statement, AssignStatement):
             self._assign(statement.name, self._infer(statement.value))
         elif isinstance(statement, IndexAssign):
@@ -563,6 +578,50 @@ class SemanticAnalyzer:
             self._error(token, f"Could not inspect project module '{name}': {exc}")
         finally:
             self.loading_modules.discard(cache_key)
+
+    def _propagate_function_return_types(self):
+        """Resolve direct function-call returns after declarations are known."""
+        if not self.pending_return_calls:
+            return
+        resolved = {}
+        limit = max(1, len(self.function_return_registry) * 4)
+        for _ in range(limit):
+            changed = False
+            for function_key, expression, scopes in self.pending_return_calls:
+                previous_scopes = self.scopes
+                previous_parameter_constraints = self.parameter_constraints
+                previous_function_depth = self.function_depth
+                try:
+                    self.scopes = list(scopes)
+                    self.parameter_constraints = []
+                    self.function_depth = 0
+                    return_type = self._infer(expression)
+                finally:
+                    self.scopes = previous_scopes
+                    self.parameter_constraints = previous_parameter_constraints
+                    self.function_depth = previous_function_depth
+                if return_type == UNKNOWN:
+                    continue
+                if resolved.get(function_key) != return_type:
+                    resolved[function_key] = return_type
+                    changed = True
+            if not changed:
+                break
+        for function_key, (function_name, scope, base_types) in self.function_return_registry.items():
+            current = scope.get(function_name)
+            if current is None or current.function_key != function_key:
+                continue
+            call_types = [
+                resolved[key] for key, _expression, _scopes in self.pending_return_calls
+                if key == function_key and key in resolved
+            ]
+            inferred = _union((*base_types, *call_types)) if base_types or call_types else current.return_type
+            scope[function_name] = TypeInfo(
+                "Function", arity=current.arity, callable_name=current.callable_name,
+                return_type=inferred,
+                parameter_constraints=current.parameter_constraints,
+                function_key=function_key,
+            )
 
     def _propagate_parameter_constraints(self):
         """Solve known parameter-contract call edges to a bounded fixed point."""
