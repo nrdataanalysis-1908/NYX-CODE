@@ -55,9 +55,25 @@ def test_semantic_analyzer_checks_known_function_arity():
         execute('fn add(a, b) { return a + b }\nadd(1)')
 
 
-def test_unknown_function_parameter_types_remain_runtime_checked():
-    with pytest.raises(RuntimeNyxError, match="numeric operands"):
+def test_inferred_numeric_parameter_constraint_rejects_invalid_call():
+    with pytest.raises(SemanticError, match="inferred numeric parameter constraint"):
         execute('fn increment(value) { return value + 1 }\nprint(increment("x"))')
+
+
+def test_inferred_boolean_parameter_constraint_rejects_invalid_call():
+    source = 'fn choose(flag) { if (flag) { return 1 } return 0 }\nchoose(1)'
+    with pytest.raises(SemanticError, match="inferred boolean parameter constraint"):
+        execute(source)
+
+
+def test_inferred_list_parameter_constraint_rejects_invalid_call():
+    source = 'fn first(values) { return values[0] }\nfirst(10)'
+    with pytest.raises(SemanticError, match="inferred List parameter constraint"):
+        execute(source)
+
+
+def test_unconstrained_parameter_remains_dynamic():
+    assert execute('fn identity(value) { return value }\nprint(identity("NYX"))') == ["NYX"]
 
 
 def test_numeric_promotion_remains_valid():
