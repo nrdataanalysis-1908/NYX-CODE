@@ -123,3 +123,33 @@ def test_list_reassignment_merges_element_types_without_losing_list_identity():
 def test_list_reassignment_preserves_union_element_validation():
     with pytest.raises(SemanticError, match="numeric operands"):
         execute('let values = [1, 2]\nvalues = ["a", "b"]\nprint(values[0] + 1)')
+
+
+def test_recursive_function_infers_parameter_constraints():
+    source = (
+        "fn factorial(n) { if (n <= 1) { return 1 } "
+        "return n * factorial(n - 1) }\\n"
+        'factorial("six")'
+    )
+    with pytest.raises(SemanticError, match="inferred numeric parameter constraint"):
+        execute(source)
+
+
+def test_mutually_recursive_functions_preserve_numeric_parameter_contracts():
+    source = (
+        "fn is_even(n) { if (n <= 0) { return true } return is_odd(n - 1) }\\n"
+        "fn is_odd(n) { if (n <= 0) { return false } return is_even(n - 1) }\\n"
+        'is_even("eight")'
+    )
+    with pytest.raises(SemanticError, match="inferred numeric parameter constraint"):
+        execute(source)
+
+
+def test_mutually_recursive_functions_execute_with_valid_arguments():
+    source = (
+        "fn is_even(n) { if (n <= 0) { return true } return is_odd(n - 1) }\\n"
+        "fn is_odd(n) { if (n <= 0) { return false } return is_even(n - 1) }\\n"
+        "print(is_even(8))\\n"
+        "print(is_odd(7))"
+    )
+    assert execute(source) == [True, True]
