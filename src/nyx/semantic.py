@@ -426,6 +426,22 @@ class SemanticAnalyzer:
             return UNKNOWN
         if callee_type.name != "Function":
             self._error(expression.paren, "Only functions can be called.")
+        if (
+            self.parameter_constraints
+            and isinstance(expression.callee, Variable)
+            and callee_type.callable_name
+            and not callee_type.callable_name.startswith(("math.", "stats."))
+            and callee_type.callable_name not in ("len", "append", "sum", "mean", "min", "max")
+        ):
+            forwarded = tuple(
+                (index, argument.callable_name)
+                for index, argument in enumerate(argument_types)
+                if argument.name == "Parameter"
+            )
+            if forwarded:
+                self.pending_parameter_calls.append(
+                    (expression.callee.name.lexeme, forwarded, self.parameter_constraints[-1])
+                )
         if callee_type.arity is not None and len(argument_types) != callee_type.arity:
             self._error(
                 expression.paren,
