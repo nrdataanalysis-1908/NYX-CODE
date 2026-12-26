@@ -66,6 +66,7 @@ This keeps module contracts independent of import order and call order.
 - Propagate known parameter constraints across statically resolved local call edges, including multi-hop forwarding chains; unresolved forward references remain conservative.
 - Solve known local parameter-contract call edges with a bounded fixed-point pass, including forward declarations and recursive forwarding.
 - Keep recursive return types as Unknown when control-flow or recursive dependencies prevent a sound local inference.
+- Cover recursive return paths that remain dynamic until runtime, preventing speculative return-type guarantees.
 - Preserve runtime checks for all Unknown values.
 - Do not execute NYX code during static analysis.
 
