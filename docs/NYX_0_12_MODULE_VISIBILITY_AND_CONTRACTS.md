@@ -63,6 +63,7 @@ This keeps module contracts independent of import order and call order.
 - Analyze function bodies using their declared/inferred parameter constraints.
 - Propagate known return types through direct calls and qualified module calls.
 - Preserve parameter constraints observed directly inside recursive and mutually recursive function bodies.
+- Propagate known parameter constraints across statically resolved local call edges, including multi-hop forwarding chains; unresolved forward references remain conservative.
 - Keep recursive return types as Unknown when control-flow or recursive dependencies prevent a sound local inference; a bounded interprocedural fixed-point pass remains future work.
 - Preserve runtime checks for all Unknown values.
 - Do not execute NYX code during static analysis.
