@@ -93,6 +93,15 @@ def test_dynamic_function_return_is_not_guessed():
     assert execute('fn identity(value) { return value }\nprint(identity("NYX"))') == ["NYX"]
 
 
+def test_recursive_return_type_remains_dynamic_until_runtime():
+    source = (
+        'fn descend(n) { if (n <= 0) { return "done" } '
+        'return descend(n - 1) }\n'
+        'print(descend(3))'
+    )
+    assert execute(source) == ["done"]
+
+
 
 def test_semantic_analyzer_rejects_undefined_name_inside_function():
     with pytest.raises(SemanticError, match="Undefined variable 'missing'"):
