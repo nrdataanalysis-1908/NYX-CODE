@@ -522,10 +522,10 @@ class SemanticAnalyzer:
 
     def _validate_parameter_argument(self, type_info, constraints, token, function_name):
         checks = {
-            "numeric": type_info == UNKNOWN or _is_numeric(type_info),
-            "boolean": type_info in (BOOLEAN, UNKNOWN),
-            "integer": type_info in (INTEGER, UNKNOWN),
-            "list": type_info == UNKNOWN or type_info.name == "List",
+            "numeric": type_info.name in ("Unknown", "Parameter") or _is_numeric(type_info),
+            "boolean": type_info in (BOOLEAN, UNKNOWN) or type_info.name == "Parameter",
+            "integer": type_info in (INTEGER, UNKNOWN) or type_info.name == "Parameter",
+            "list": type_info.name in ("Unknown", "Parameter", "List"),
         }
         labels = {"numeric": "numeric", "boolean": "boolean", "integer": "Integer", "list": "List"}
         for constraint in constraints:
