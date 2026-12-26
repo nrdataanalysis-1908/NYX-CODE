@@ -134,10 +134,13 @@ class SemanticAnalyzer:
         self.pending_names = []
         self.block_depth = 0
         self.parameter_constraints = []
+        self.function_constraint_registry = {}
+        self.pending_parameter_calls = []
 
     def analyze(self, statements):
         for statement in statements:
             self._statement(statement)
+        self._propagate_parameter_constraints()
         for token, closure_scopes in self.pending_names:
             if token.lexeme not in self._BUILTINS and not any(
                 token.lexeme in scope for scope in closure_scopes
@@ -204,6 +207,11 @@ class SemanticAnalyzer:
             self.function_closures.append(tuple(self.scopes))
             self.return_types.append([])
             function_constraints = {parameter.lexeme: set() for parameter in statement.parameters}
+            self.function_constraint_registry[statement.name.lexeme] = (
+                tuple(parameter.lexeme for parameter in statement.parameters),
+                function_constraints,
+                self.scopes[-2],
+            )
             self.parameter_constraints.append(function_constraints)
             self.scopes.append({
                 parameter.lexeme: TypeInfo("Parameter", callable_name=parameter.lexeme)
@@ -405,6 +413,16 @@ class SemanticAnalyzer:
         callee_type = self._infer(expression.callee)
         argument_types = [self._infer(arg) for arg in expression.arguments]
         if callee_type == UNKNOWN:
+            if self.parameter_constraints and isinstance(expression.callee, Variable):
+                forwarded = tuple(
+                    (index, argument.callable_name)
+                    for index, argument in enumerate(argument_types)
+                    if argument.name == "Parameter"
+                )
+                if forwarded:
+                    self.pending_parameter_calls.append(
+                        (expression.callee.name.lexeme, forwarded, self.parameter_constraints[-1])
+                    )
             return UNKNOWN
         if callee_type.name != "Function":
             self._error(expression.paren, "Only functions can be called.")
@@ -520,6 +538,40 @@ class SemanticAnalyzer:
             self._error(token, f"Could not inspect project module '{name}': {exc}")
         finally:
             self.loading_modules.discard(cache_key)
+
+    def _propagate_parameter_constraints(self):
+        """Solve known parameter-contract call edges to a bounded fixed point."""
+        if not self.pending_parameter_calls or not self.function_constraint_registry:
+            return
+        limit = max(1, len(self.function_constraint_registry) * 4)
+        for _ in range(limit):
+            changed = False
+            for callee_name, forwarded, caller_constraints in self.pending_parameter_calls:
+                target = self.function_constraint_registry.get(callee_name)
+                if target is None:
+                    continue
+                parameter_names, target_constraints, _scope = target
+                for index, caller_parameter in forwarded:
+                    if index >= len(parameter_names) or caller_parameter not in caller_constraints:
+                        continue
+                    inherited = target_constraints[parameter_names[index]]
+                    before = len(caller_constraints[caller_parameter])
+                    caller_constraints[caller_parameter].update(inherited)
+                    changed = changed or len(caller_constraints[caller_parameter]) != before
+            if not changed:
+                break
+        # Publish the converged contracts back into the function symbols.
+        for function_name, (parameter_names, constraints, scope) in self.function_constraint_registry.items():
+            current = scope.get(function_name)
+            if current is None or current.name != "Function":
+                continue
+            scope[function_name] = TypeInfo(
+                "Function", arity=current.arity, callable_name=current.callable_name,
+                return_type=current.return_type,
+                parameter_constraints=tuple(
+                    frozenset(constraints[name]) for name in parameter_names
+                ),
+            )
 
     def _record_parameter_constraint(self, type_info, constraint):
         if type_info.name == "Parameter" and self.parameter_constraints:
