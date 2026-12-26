@@ -197,3 +197,23 @@ def test_nested_same_name_functions_keep_independent_parameter_contracts():
     )
     with pytest.raises(SemanticError, match="inferred numeric parameter constraint"):
         execute(source)
+
+
+def test_forward_declared_function_return_type_propagates_to_callers():
+    source = (
+        "fn wrapper() { return actual() }\n"
+        'fn actual() { return "text" }\n'
+        "wrapper() + 1"
+    )
+    with pytest.raises(SemanticError, match="Arithmetic operators require numeric operands"):
+        execute(source)
+
+
+def test_chained_forward_function_return_types_converge():
+    source = (
+        "fn first() { return second() }\n"
+        "fn second() { return third() }\n"
+        "fn third() { return 42 }\n"
+        "print(first())"
+    )
+    assert execute(source) == [42]
