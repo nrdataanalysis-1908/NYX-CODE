@@ -25,6 +25,7 @@ class TypeInfo:
     module_name: str | None = None
     return_type: "TypeInfo | None" = None
     module_members: tuple[tuple[str, "TypeInfo"], ...] | None = None
+    parameter_constraints: tuple[frozenset[str], ...] | None = None
 
 
 INTEGER = TypeInfo("Integer")
@@ -132,6 +133,7 @@ class SemanticAnalyzer:
         self.return_types = []
         self.pending_names = []
         self.block_depth = 0
+        self.parameter_constraints = []
 
     def analyze(self, statements):
         for statement in statements:
@@ -201,8 +203,10 @@ class SemanticAnalyzer:
             self._declare(statement.name, function_type)
             self.function_closures.append(tuple(self.scopes))
             self.return_types.append([])
+            function_constraints = {parameter.lexeme: set() for parameter in statement.parameters}
+            self.parameter_constraints.append(function_constraints)
             self.scopes.append({
-                parameter.lexeme: UNKNOWN
+                parameter.lexeme: TypeInfo("Parameter", callable_name=parameter.lexeme)
                 for parameter in statement.parameters
             })
             self.function_depth += 1
@@ -226,12 +230,14 @@ class SemanticAnalyzer:
                 self.scopes[-2][statement.name.lexeme] = TypeInfo(
                     "Function", arity=len(statement.parameters),
                     callable_name=statement.name.lexeme, return_type=inferred_return,
+                    parameter_constraints=tuple(frozenset(function_constraints[p.lexeme]) for p in statement.parameters),
                 )
             finally:
                 self.function_depth -= 1
                 self.scopes.pop()
                 self.function_closures.pop()
                 self.return_types.pop()
+                self.parameter_constraints.pop()
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
@@ -374,7 +380,7 @@ class SemanticAnalyzer:
             self._require_numeric(right, operator)
             if kind == TokenType.SLASH or _contains_float(left) or _contains_float(right):
                 return FLOAT
-            if left == UNKNOWN or right == UNKNOWN:
+            if left.name in ("Unknown", "Parameter") or right.name in ("Unknown", "Parameter"):
                 return UNKNOWN
             return INTEGER
         if kind in (
@@ -450,6 +456,9 @@ class SemanticAnalyzer:
             if list_type.name == "List" and list_type.element:
                 return list_type.element
             return UNKNOWN
+        if callee_type.parameter_constraints is not None:
+            for argument_type, constraints in zip(argument_types, callee_type.parameter_constraints):
+                self._validate_parameter_argument(argument_type, constraints, expression.paren, name)
         if callee_type.return_type is not None:
             return callee_type.return_type
         return UNKNOWN
@@ -505,8 +514,25 @@ class SemanticAnalyzer:
         finally:
             self.loading_modules.discard(cache_key)
 
+    def _record_parameter_constraint(self, type_info, constraint):
+        if type_info.name == "Parameter" and self.parameter_constraints:
+            self.parameter_constraints[-1].setdefault(type_info.callable_name, set()).add(constraint)
+
+    def _validate_parameter_argument(self, type_info, constraints, token, function_name):
+        checks = {
+            "numeric": type_info == UNKNOWN or _is_numeric(type_info),
+            "boolean": type_info in (BOOLEAN, UNKNOWN),
+            "integer": type_info in (INTEGER, UNKNOWN),
+            "list": type_info == UNKNOWN or type_info.name == "List",
+        }
+        labels = {"numeric": "numeric", "boolean": "boolean", "integer": "Integer", "list": "List"}
+        for constraint in constraints:
+            if not checks[constraint]:
+                self._error(token, f"Function '{function_name}' argument violates inferred {labels[constraint]} parameter constraint.")
+
     def _require_numeric(self, type_info, token, comparison=False):
-        if type_info != UNKNOWN and not _is_numeric(type_info):
+        self._record_parameter_constraint(type_info, "numeric")
+        if type_info not in (UNKNOWN,) and type_info.name != "Parameter" and not _is_numeric(type_info):
             message = (
                 "Comparison operators require numeric operands."
                 if comparison else
@@ -515,18 +541,21 @@ class SemanticAnalyzer:
             self._error(token, message)
 
     def _require_boolean(self, type_info, token):
-        if type_info not in (BOOLEAN, UNKNOWN):
+        self._record_parameter_constraint(type_info, "boolean")
+        if type_info not in (BOOLEAN, UNKNOWN) and type_info.name != "Parameter":
             self._error(
                 token,
                 "Conditions and logical operators require boolean operands.",
             )
 
     def _require_integer(self, type_info, token):
-        if type_info not in (INTEGER, UNKNOWN):
+        self._record_parameter_constraint(type_info, "integer")
+        if type_info not in (INTEGER, UNKNOWN) and type_info.name != "Parameter":
             self._error(token, "List indices must be Integer values.")
 
     def _require_list(self, type_info, token, message):
-        if type_info not in (UNKNOWN,) and type_info.name != "List":
+        self._record_parameter_constraint(type_info, "list")
+        if type_info not in (UNKNOWN,) and type_info.name not in ("List", "Parameter"):
             self._error(token, message)
 
     def _invalidate_list_element_types(self):
