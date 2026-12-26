@@ -249,14 +249,15 @@ def test_legacy_project_module_members_remain_public(tmp_path):
     assert output == [7, 12]
 
 
+
 def test_runtime_module_namespace_excludes_private_members(tmp_path):
     from nyx.interpreter import ModuleLoader
 
     (tmp_path / "geometry.nyx").write_text(
-        "private let factor = 3\\n"
-        "private fn square(value) { return value * value }\\n"
-        "export let unit = 12\\n"
-        "export fn scaled_square(value) { return square(value) * factor }\\n",
+        "private let factor = 3\n"
+        "private fn square(value) { return value * value }\n"
+        "export let unit = 12\n"
+        "export fn scaled_square(value) { return square(value) * factor }\n",
         encoding="utf-8",
     )
 
