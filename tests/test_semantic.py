@@ -203,7 +203,7 @@ def test_forward_declared_function_return_type_propagates_to_callers():
     source = (
         "fn wrapper() { return actual() }\n"
         'fn actual() { return "text" }\n'
-        "wrapper() + 1"
+        "let result = wrapper() + 1"
     )
     with pytest.raises(SemanticError, match="Arithmetic operators require numeric operands"):
         execute(source)
