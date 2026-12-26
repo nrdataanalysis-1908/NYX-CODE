@@ -267,6 +267,9 @@ class SemanticAnalyzer:
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
             if isinstance(statement.value, Call) and self.function_key_stack:
+                return_type = self._infer(statement.value)
+                if return_type != UNKNOWN and self.return_types:
+                    self.return_types[-1].append(return_type)
                 self.pending_return_calls.append((
                     self.function_key_stack[-1], statement.value, tuple(self.scopes),
                 ))
