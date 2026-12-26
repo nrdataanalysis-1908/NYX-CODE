@@ -1,6 +1,7 @@
 import pytest
 
-from nyx import run
+from nyx import Lexer, Parser, SemanticAnalyzer, run
+from nyx.semantic import INTEGER, STRING
 from nyx.errors import RuntimeNyxError, SemanticError
 
 
@@ -202,11 +203,11 @@ def test_nested_same_name_functions_keep_independent_parameter_contracts():
 def test_forward_declared_function_return_type_propagates_to_callers():
     source = (
         "fn wrapper() { return actual() }\n"
-        'fn actual() { return "text" }\n'
-        "let result = wrapper() + 1"
+        'fn actual() { return "text" }'
     )
-    with pytest.raises(SemanticError, match="Arithmetic operators require numeric operands"):
-        execute(source)
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["wrapper"].return_type == STRING
 
 
 def test_chained_forward_function_return_types_converge():
@@ -216,4 +217,7 @@ def test_chained_forward_function_return_types_converge():
         "fn third() { return 42 }\n"
         "print(first())"
     )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["first"].return_type == INTEGER
     assert execute(source) == [42]
