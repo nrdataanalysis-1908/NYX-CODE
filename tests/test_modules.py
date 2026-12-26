@@ -292,3 +292,15 @@ def test_project_module_import_alias_preserves_module_resolution(tmp_path):
 def test_import_alias_collision_is_rejected_statically():
     with pytest.raises(SemanticError, match="Name 'geo' is already declared"):
         execute("let geo = 1\nimport math as geo")
+
+def test_project_module_parameter_constraints_propagate_to_importers(tmp_path):
+    (tmp_path / "geometry.nyx").write_text(
+        "export fn area(side) { return side * side }\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SemanticError, match="inferred numeric parameter constraint"):
+        run(
+            'import geometry\ngeometry.area("wide")',
+            output=lambda value: None,
+            source_path=tmp_path / "main.nyx",
+        )
