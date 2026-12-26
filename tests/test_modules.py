@@ -269,20 +269,20 @@ def test_runtime_module_namespace_excludes_private_members(tmp_path):
 
 def test_standard_library_module_import_alias():
     assert execute(
-        "import math as numeric\\n"
-        "print(numeric.sqrt(81))\\n"
+        "import math as numeric\n"
+        "print(numeric.sqrt(81))\n"
         "print(numeric.pi)"
     ) == [9.0, pytest.approx(3.141592653589793)]
 
 
 def test_project_module_import_alias_preserves_module_resolution(tmp_path):
     (tmp_path / "geometry.nyx").write_text(
-        "export fn area(side) { return side * side }\\n",
+        "export fn area(side) { return side * side }\n",
         encoding="utf-8",
     )
     output = []
     run(
-        "import geometry as geo\\nprint(geo.area(5))",
+        "import geometry as geo\nprint(geo.area(5))",
         output=output.append,
         source_path=tmp_path / "main.nyx",
     )
@@ -291,4 +291,4 @@ def test_project_module_import_alias_preserves_module_resolution(tmp_path):
 
 def test_import_alias_collision_is_rejected_statically():
     with pytest.raises(SemanticError, match="Name 'geo' is already declared"):
-        execute("let geo = 1\\nimport math as geo")
+        execute("let geo = 1\nimport math as geo")
