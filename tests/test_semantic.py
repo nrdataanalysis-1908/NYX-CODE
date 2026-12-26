@@ -168,8 +168,8 @@ def test_parameter_constraints_propagate_through_forwarded_call_chains():
 
 def test_parameter_constraints_propagate_to_forward_declared_callees():
     source = (
-        "fn relay(value) { return increment(value) }\\n"
-        "fn increment(value) { return value + 1 }\\n"
+        "fn relay(value) { return increment(value) }\n"
+        "fn increment(value) { return value + 1 }\n"
         'relay("not numeric")'
     )
     with pytest.raises(SemanticError, match="inferred numeric parameter constraint"):
