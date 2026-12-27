@@ -94,6 +94,7 @@ Static interface cache keys must include the canonical module path and the analy
 - Contradictory constraints are diagnosed.
 - Recursive and mutually recursive return inference converges or safely widens to Unknown.
 - Conditional return inference requires complete branch coverage and preserves Unknown for unresolved paths.
+- Deferred inference tracks each call-containing return expression independently, including multiple branches and compound expressions.
 - Static and runtime module namespaces agree.
 - Existing standard-library behavior, module caching, cycle detection, and path confinement remain unchanged.
 
