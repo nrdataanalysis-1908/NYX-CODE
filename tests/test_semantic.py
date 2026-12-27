@@ -422,4 +422,4 @@ def test_nested_block_loop_return_with_fallback_matches_runtime():
     result_type = analyzer.scopes[0]["choose"].return_type
     assert result_type.name == "Union"
     assert result_type.members == frozenset({INTEGER, STRING})
-    assert execute(source + '\\nprint(choose([9]))\\nprint(choose([]))') == [9, "empty"]
+    assert execute(source + '\nprint(choose([9]))\nprint(choose([]))') == [9, "empty"]
