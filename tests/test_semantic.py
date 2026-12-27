@@ -348,3 +348,33 @@ def test_nested_function_keeps_return_inference_after_outer_unreachable_return()
     assert len(inner_records) == 1
     assert inner_records[0][2] == (STRING,)
     assert analyzer.scopes[0]["outer"].return_type == INTEGER
+
+
+def test_nested_block_return_makes_following_return_unreachable():
+    source = 'fn value() { { return 7 } return "unreachable" }'
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["value"].return_type == INTEGER
+    assert execute(source + "\\nprint(value())") == [7]
+
+
+def test_nested_blocks_in_all_conditional_branches_guarantee_return():
+    source = (
+        'fn choose(flag) { '
+        'if (flag) { { return 1 } } else { { return "one" } } '
+        'return false }'
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["choose"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER, STRING})
+
+
+def test_conditional_return_inside_nested_block_does_not_hide_fallback():
+    source = 'fn choose(flag) { { if (flag) { return 1 } } return "fallback" }'
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["choose"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER, STRING})
