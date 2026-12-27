@@ -68,6 +68,7 @@ This keeps module contracts independent of import order and call order.
 - Key local function-contract records by lexical scope identity as well as function name, preventing nested declarations with identical names from overwriting one another.
 - Resolve direct function-call return expressions after declarations are known, using a bounded fixed-point pass so forward-declared and multi-hop non-recursive return contracts propagate to callers.
 - Infer a concrete or union return type from conditional branches only when every reachable branch is guaranteed to return.
+- Ignore return statements after a statement that already guarantees function termination, including exhaustive `if/else` branches, when collecting inferred return types; unreachable code is still semantically analyzed.
 - Preserve Unknown for incomplete conditional paths, unresolved return calls, and recursive dependencies that prevent sound inference.
 - Cover recursive return paths that remain dynamic until runtime, preventing speculative return-type guarantees.
 - Preserve runtime checks for all Unknown values.
