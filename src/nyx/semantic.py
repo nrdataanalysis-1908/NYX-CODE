@@ -90,6 +90,22 @@ def _contains_float(type_info):
     return type_info.name == "Union" and FLOAT in type_info.members
 
 
+def _always_returns(statement):
+    """Whether every execution path through a statement returns a value."""
+    if isinstance(statement, ReturnStatement):
+        return True
+    if isinstance(statement, BlockStatement):
+        return any(_always_returns(child) for child in statement.statements)
+    if isinstance(statement, IfStatement):
+        return (
+            statement.else_branch is not None
+            and _always_returns(statement.then_branch)
+            and _always_returns(statement.else_branch)
+        )
+    # A loop may execute zero times; its body cannot guarantee a return.
+    return False
+
+
 def _contains_nested_return(statement):
     if isinstance(statement, ReturnStatement):
         return True
@@ -245,7 +261,11 @@ class SemanticAnalyzer:
                     statement.name.lexeme, self.scopes[-2], base_return_types,
                 )
                 if nested_returns:
-                    inferred_return = UNKNOWN
+                    inferred_return = (
+                        _union(base_return_types)
+                        if _always_returns(statement.body)
+                        else UNKNOWN
+                    )
                 elif direct_returns:
                     inferred_return = _union(base_return_types)
                 else:
@@ -607,16 +627,27 @@ class SemanticAnalyzer:
                     continue
                 if resolved.get(function_key) != return_type:
                     resolved[function_key] = return_type
-                    function_name, scope, base_types = self.function_return_registry[function_key]
-                    current = scope.get(function_name)
-                    if current is not None and current.function_key == function_key:
-                        scope[function_name] = TypeInfo(
-                            "Function", arity=current.arity,
-                            callable_name=current.callable_name,
-                            return_type=_union((*base_types, return_type)),
-                            parameter_constraints=current.parameter_constraints,
-                            function_key=function_key,
-                        )
+                    changed = True
+            # Publish only complete return sets. An unresolved branch must keep
+            # the whole function Unknown rather than leaking a partial union.
+            for function_key, (function_name, scope, base_types) in self.function_return_registry.items():
+                entries = [
+                    key for key, _expression, _scopes in self.pending_return_calls
+                    if key == function_key
+                ]
+                if entries and not all(key in resolved for key in entries):
+                    continue
+                call_types = [resolved[key] for key in entries]
+                inferred = _union((*base_types, *call_types)) if base_types or call_types else UNKNOWN
+                current = scope.get(function_name)
+                if current is not None and current.function_key == function_key and current.return_type != inferred:
+                    scope[function_name] = TypeInfo(
+                        "Function", arity=current.arity,
+                        callable_name=current.callable_name,
+                        return_type=inferred,
+                        parameter_constraints=current.parameter_constraints,
+                        function_key=function_key,
+                    )
                     changed = True
             if not changed:
                 break
@@ -624,11 +655,15 @@ class SemanticAnalyzer:
             current = scope.get(function_name)
             if current is None or current.function_key != function_key:
                 continue
-            call_types = [
-                resolved[key] for key, _expression, _scopes in self.pending_return_calls
-                if key == function_key and key in resolved
+            entries = [
+                key for key, _expression, _scopes in self.pending_return_calls
+                if key == function_key
             ]
-            inferred = _union((*base_types, *call_types)) if base_types or call_types else current.return_type
+            if entries and not all(key in resolved for key in entries):
+                inferred = UNKNOWN
+            else:
+                call_types = [resolved[key] for key in entries]
+                inferred = _union((*base_types, *call_types)) if base_types or call_types else current.return_type
             scope[function_name] = TypeInfo(
                 "Function", arity=current.arity, callable_name=current.callable_name,
                 return_type=inferred,
