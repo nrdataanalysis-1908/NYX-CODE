@@ -260,6 +260,8 @@ class SemanticAnalyzer:
             )
             self.parameter_constraints.append(function_constraints)
             self.function_key_stack.append(function_key)
+            previous_return_collection = self.collect_return_types
+            self.collect_return_types = True
             self.scopes.append({
                 parameter.lexeme: TypeInfo("Parameter", callable_name=parameter.lexeme)
                 for parameter in statement.parameters
@@ -309,6 +311,7 @@ class SemanticAnalyzer:
                 self.return_types.pop()
                 self.parameter_constraints.pop()
                 self.function_key_stack.pop()
+                self.collect_return_types = previous_return_collection
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
