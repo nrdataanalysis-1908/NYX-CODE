@@ -355,7 +355,7 @@ def test_nested_block_return_makes_following_return_unreachable():
     analyzer = SemanticAnalyzer()
     analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
     assert analyzer.scopes[0]["value"].return_type == INTEGER
-    assert execute(source + "\\nprint(value())") == [7]
+    assert execute(source + "\nprint(value())") == [7]
 
 
 def test_nested_blocks_in_all_conditional_branches_guarantee_return():
