@@ -67,8 +67,8 @@ This keeps module contracts independent of import order and call order.
 - Solve known local parameter-contract call edges with a bounded fixed-point pass, including forward declarations and recursive forwarding.
 - Key local function-contract records by lexical scope identity as well as function name, preventing nested declarations with identical names from overwriting one another.
 - Resolve direct function-call return expressions after declarations are known, using a bounded fixed-point pass so forward-declared and multi-hop non-recursive return contracts propagate to callers.
-- Keep recursive return types as Unknown when control-flow or recursive dependencies prevent a sound local inference.
-- Keep recursive return types as Unknown when control-flow or recursive dependencies prevent a sound local inference.
+- Infer a concrete or union return type from conditional branches only when every reachable branch is guaranteed to return.
+- Preserve Unknown for incomplete conditional paths, unresolved return calls, and recursive dependencies that prevent sound inference.
 - Cover recursive return paths that remain dynamic until runtime, preventing speculative return-type guarantees.
 - Preserve runtime checks for all Unknown values.
 - Do not execute NYX code during static analysis.
@@ -93,6 +93,7 @@ Static interface cache keys must include the canonical module path and the analy
 - Parameter constraints infer numeric/list/boolean requirements only when sound.
 - Contradictory constraints are diagnosed.
 - Recursive and mutually recursive return inference converges or safely widens to Unknown.
+- Conditional return inference requires complete branch coverage and preserves Unknown for unresolved paths.
 - Static and runtime module namespaces agree.
 - Existing standard-library behavior, module caching, cycle detection, and path confinement remain unchanged.
 
