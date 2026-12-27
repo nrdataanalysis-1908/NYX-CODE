@@ -97,7 +97,7 @@ Static interface cache keys must include the canonical module path and the analy
 - Recursive and mutually recursive return inference converges or safely widens to Unknown.
 - Conditional return inference requires complete branch coverage and preserves Unknown for unresolved paths.
 - Deferred inference tracks each call-containing return expression independently, including multiple branches and compound expressions.
-- Nested conditional branches may contribute union return types when every branch returns; loop bodies do not guarantee a function return because the loop may execute zero times.
+- Nested conditional branches may contribute union return types when every branch returns; loop bodies do not guarantee a function return because the loop may execute zero times. Nested lexical blocks preserve the same reachability rules: a guaranteed return makes later statements unreachable, while a conditional return with an uncovered path does not suppress a subsequent fallback.
 - Static and runtime module namespaces agree.
 - Existing standard-library behavior, module caching, cycle detection, and path confinement remain unchanged.
 
