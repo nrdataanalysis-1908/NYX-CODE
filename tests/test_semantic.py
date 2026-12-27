@@ -311,3 +311,30 @@ def test_return_inside_loop_does_not_guarantee_function_return_type():
     analyzer = SemanticAnalyzer()
     analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
     assert analyzer.scopes[0]["maybe"].return_type.name == "Unknown"
+
+ 
+def test_unreachable_return_after_direct_return_does_not_expand_return_union():
+    source = 'fn value() { return 1 return "unreachable" }'
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["value"].return_type == INTEGER
+
+
+def test_unreachable_return_after_exhaustive_conditional_is_ignored():
+    source = (
+        'fn value(flag) { if (flag) { return 1 } '
+        'else { return 2 } return "unreachable" }'
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["value"].return_type == INTEGER
+
+
+def test_unreachable_forward_call_return_does_not_defer_or_change_type():
+    source = (
+        'fn value() { return 1 return later() }\\n'
+        'fn later() { return "unreachable" }'
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["value"].return_type == INTEGER
