@@ -25,6 +25,8 @@ class TypeInfo:
     module_name: str | None = None
     return_type: "TypeInfo | None" = None
     module_members: tuple[tuple[str, "TypeInfo"], ...] | None = None
+    parameter_constraints: tuple[frozenset[str], ...] | None = None
+    function_key: tuple[int, str] | None = None
 
 
 INTEGER = TypeInfo("Integer")
@@ -88,6 +90,41 @@ def _contains_float(type_info):
     return type_info.name == "Union" and FLOAT in type_info.members
 
 
+def _contains_call(expression):
+    """Whether an expression contains a call whose return type may be deferred."""
+    if isinstance(expression, Call):
+        return True
+    if isinstance(expression, Grouping):
+        return _contains_call(expression.expression)
+    if isinstance(expression, Unary):
+        return _contains_call(expression.right)
+    if isinstance(expression, Binary):
+        return _contains_call(expression.left) or _contains_call(expression.right)
+    if isinstance(expression, ListLiteral):
+        return any(_contains_call(item) for item in expression.elements)
+    if isinstance(expression, Index):
+        return _contains_call(expression.object) or _contains_call(expression.index)
+    if isinstance(expression, MemberAccess):
+        return _contains_call(expression.object)
+    return False
+
+
+def _always_returns(statement):
+    """Whether every execution path through a statement returns a value."""
+    if isinstance(statement, ReturnStatement):
+        return True
+    if isinstance(statement, BlockStatement):
+        return any(_always_returns(child) for child in statement.statements)
+    if isinstance(statement, IfStatement):
+        return (
+            statement.else_branch is not None
+            and _always_returns(statement.then_branch)
+            and _always_returns(statement.else_branch)
+        )
+    # A loop may execute zero times; its body cannot guarantee a return.
+    return False
+
+
 def _contains_nested_return(statement):
     if isinstance(statement, ReturnStatement):
         return True
@@ -130,11 +167,22 @@ class SemanticAnalyzer:
         self.function_depth = 0
         self.function_closures = []
         self.return_types = []
+        self.function_key_stack = []
+        self.function_return_registry = {}
+        self.pending_return_calls = []
+        self.collect_return_types = True
         self.pending_names = []
+        self.block_depth = 0
+        self.parameter_constraints = []
+        self.function_constraint_registry = {}
+        self.pending_parameter_calls = []
+        self.pending_parameter_validations = []
 
     def analyze(self, statements):
         for statement in statements:
             self._statement(statement)
+        self._propagate_function_return_types()
+        self._propagate_parameter_constraints()
         for token, closure_scopes in self.pending_names:
             if token.lexeme not in self._BUILTINS and not any(
                 token.lexeme in scope for scope in closure_scopes
@@ -175,6 +223,10 @@ class SemanticAnalyzer:
                 return
         self._error(token, f"Cannot assign to undefined variable '{name}'.")
 
+    def _validate_visibility(self, statement):
+        if statement.visibility != "implicit" and (self.block_depth > 0 or self.function_depth > 0):
+            self._error(statement.name, "Visibility modifiers are only valid on module-level declarations.")
+
     def _statement(self, statement):
         if isinstance(statement, ImportStatement):
             name = statement.module.lexeme
@@ -184,17 +236,34 @@ class SemanticAnalyzer:
                 module_type = self._load_project_module(name, statement.module)
             else:
                 self._error(statement.module, f"Module '{name}' was not found.")
-            self._declare(statement.module, module_type)
+            binding = statement.alias or statement.module
+            self._declare(binding, module_type)
         elif isinstance(statement, LetStatement):
+            self._validate_visibility(statement)
             self._declare(statement.name, self._infer(statement.initializer))
         elif isinstance(statement, FunctionStatement):
-            function_type = TypeInfo("Function", arity=len(statement.parameters),
-                                     callable_name=statement.name.lexeme)
+            self._validate_visibility(statement)
+            function_key = (id(self.scopes[-1]), statement.name.lexeme)
+            function_type = TypeInfo(
+                "Function", arity=len(statement.parameters),
+                callable_name=statement.name.lexeme, function_key=function_key,
+            )
             self._declare(statement.name, function_type)
             self.function_closures.append(tuple(self.scopes))
             self.return_types.append([])
+            function_constraints = {parameter.lexeme: set() for parameter in statement.parameters}
+            self.function_constraint_registry[function_key] = (
+                statement.name.lexeme,
+                tuple(parameter.lexeme for parameter in statement.parameters),
+                function_constraints,
+                self.scopes[-1],
+            )
+            self.parameter_constraints.append(function_constraints)
+            self.function_key_stack.append(function_key)
+            previous_return_collection = self.collect_return_types
+            self.collect_return_types = True
             self.scopes.append({
-                parameter.lexeme: UNKNOWN
+                parameter.lexeme: TypeInfo("Parameter", callable_name=parameter.lexeme)
                 for parameter in statement.parameters
             })
             self.function_depth += 1
@@ -209,27 +278,55 @@ class SemanticAnalyzer:
                     for child in statement.body.statements
                     if not isinstance(child, ReturnStatement)
                 )
-                if nested_returns:
+                base_return_types = tuple(self.return_types[-1])
+                self.function_return_registry[function_key] = (
+                    statement.name.lexeme, self.scopes[-2], base_return_types,
+                )
+                has_deferred_calls = any(
+                    key == function_key
+                    for key, _expression, _scopes in self.pending_return_calls
+                )
+                if has_deferred_calls:
                     inferred_return = UNKNOWN
+                elif nested_returns:
+                    inferred_return = (
+                        _union(base_return_types)
+                        if _always_returns(statement.body)
+                        else UNKNOWN
+                    )
                 elif direct_returns:
-                    inferred_return = _union(self.return_types[-1])
+                    inferred_return = _union(base_return_types)
                 else:
-                    inferred_return = NULL if not self.return_types[-1] else UNKNOWN
+                    inferred_return = NULL if not base_return_types else UNKNOWN
                 self.scopes[-2][statement.name.lexeme] = TypeInfo(
                     "Function", arity=len(statement.parameters),
                     callable_name=statement.name.lexeme, return_type=inferred_return,
+                    parameter_constraints=tuple(frozenset(function_constraints[p.lexeme]) for p in statement.parameters),
+                    function_key=function_key,
                 )
             finally:
                 self.function_depth -= 1
                 self.scopes.pop()
                 self.function_closures.pop()
                 self.return_types.pop()
+                self.parameter_constraints.pop()
+                self.function_key_stack.pop()
+                self.collect_return_types = previous_return_collection
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
-            return_type = self._infer(statement.value) if statement.value is not None else NULL
-            if self.return_types:
-                self.return_types[-1].append(return_type)
+            if _contains_call(statement.value) and self.function_key_stack:
+                return_type = self._infer(statement.value)
+                if self.collect_return_types:
+                    if return_type != UNKNOWN and self.return_types:
+                        self.return_types[-1].append(return_type)
+                    self.pending_return_calls.append((
+                        self.function_key_stack[-1], statement.value, tuple(self.scopes),
+                    ))
+            else:
+                return_type = self._infer(statement.value) if statement.value is not None else NULL
+                if self.collect_return_types and self.return_types:
+                    self.return_types[-1].append(return_type)
         elif isinstance(statement, AssignStatement):
             self._assign(statement.name, self._infer(statement.value))
         elif isinstance(statement, IndexAssign):
@@ -245,10 +342,18 @@ class SemanticAnalyzer:
             self._infer(statement.expression)
         elif isinstance(statement, BlockStatement):
             self.scopes.append({})
+            self.block_depth += 1
+            previous_collection = self.collect_return_types
+            reachable = True
             try:
                 for child in statement.statements:
+                    self.collect_return_types = previous_collection and reachable
                     self._statement(child)
+                    if reachable and _always_returns(child):
+                        reachable = False
             finally:
+                self.collect_return_types = previous_collection
+                self.block_depth -= 1
                 self.scopes.pop()
         elif isinstance(statement, IfStatement):
             self._require_boolean(self._infer(statement.condition), statement.keyword)
@@ -364,7 +469,7 @@ class SemanticAnalyzer:
             self._require_numeric(right, operator)
             if kind == TokenType.SLASH or _contains_float(left) or _contains_float(right):
                 return FLOAT
-            if left == UNKNOWN or right == UNKNOWN:
+            if left.name in ("Unknown", "Parameter") or right.name in ("Unknown", "Parameter"):
                 return UNKNOWN
             return INTEGER
         if kind in (
@@ -389,9 +494,35 @@ class SemanticAnalyzer:
         callee_type = self._infer(expression.callee)
         argument_types = [self._infer(arg) for arg in expression.arguments]
         if callee_type == UNKNOWN:
+            if self.parameter_constraints and isinstance(expression.callee, Variable):
+                forwarded = tuple(
+                    (index, argument.callable_name)
+                    for index, argument in enumerate(argument_types)
+                    if argument.name == "Parameter"
+                )
+                if forwarded:
+                    self.pending_parameter_calls.append(
+                        (expression.callee.name.lexeme, forwarded, self.parameter_constraints[-1], tuple(self.scopes))
+                    )
             return UNKNOWN
         if callee_type.name != "Function":
             self._error(expression.paren, "Only functions can be called.")
+        if (
+            self.parameter_constraints
+            and isinstance(expression.callee, Variable)
+            and callee_type.callable_name
+            and not callee_type.callable_name.startswith(("math.", "stats."))
+            and callee_type.callable_name not in ("len", "append", "sum", "mean", "min", "max")
+        ):
+            forwarded = tuple(
+                (index, argument.callable_name)
+                for index, argument in enumerate(argument_types)
+                if argument.name == "Parameter"
+            )
+            if forwarded:
+                self.pending_parameter_calls.append(
+                    (callee_type.function_key, forwarded, self.parameter_constraints[-1], tuple(self.scopes))
+                )
         if callee_type.arity is not None and len(argument_types) != callee_type.arity:
             self._error(
                 expression.paren,
@@ -440,6 +571,18 @@ class SemanticAnalyzer:
             if list_type.name == "List" and list_type.element:
                 return list_type.element
             return UNKNOWN
+        if callee_type.function_key in self.function_constraint_registry:
+            self.pending_parameter_validations.append((callee_type.function_key, tuple(argument_types), expression.paren))
+        if callee_type.parameter_constraints is not None:
+            for argument_type, constraints in zip(argument_types, callee_type.parameter_constraints):
+                if argument_type.name == "Parameter":
+                    # A caller parameter forwarded to a constrained callee
+                    # inherits that requirement. This propagates contracts
+                    # through known call edges without specializing call sites.
+                    for constraint in constraints:
+                        self._record_parameter_constraint(argument_type, constraint)
+                else:
+                    self._validate_parameter_argument(argument_type, constraints, expression.paren, name)
         if callee_type.return_type is not None:
             return callee_type.return_type
         return UNKNOWN
@@ -477,7 +620,17 @@ class SemanticAnalyzer:
                 module_cache=self.module_cache, loading_modules=self.loading_modules,
             )
             analyzer.analyze(statements)
-            members = tuple(analyzer.scopes[0].items())
+            private_names = {
+                statement.name.lexeme
+                for statement in statements
+                if isinstance(statement, (LetStatement, FunctionStatement))
+                and statement.visibility == "private"
+            }
+            members = tuple(
+                (member_name, member_type)
+                for member_name, member_type in analyzer.scopes[0].items()
+                if member_name not in private_names
+            )
             self.module_cache[cache_key] = members
             return TypeInfo("Module", module_name=name, module_members=members)
         except (OSError, UnicodeError) as exc:
@@ -485,8 +638,145 @@ class SemanticAnalyzer:
         finally:
             self.loading_modules.discard(cache_key)
 
+    def _propagate_function_return_types(self):
+        """Resolve deferred call-containing return expressions after declarations."""
+        if not self.pending_return_calls:
+            return
+        resolved = {}
+        limit = max(1, len(self.function_return_registry) * 4)
+        for _ in range(limit):
+            changed = False
+            for entry_index, (_function_key, expression, scopes) in enumerate(self.pending_return_calls):
+                previous_scopes = self.scopes
+                previous_parameter_constraints = self.parameter_constraints
+                previous_function_depth = self.function_depth
+                try:
+                    self.scopes = list(scopes)
+                    self.parameter_constraints = []
+                    self.function_depth = 0
+                    return_type = self._infer(expression)
+                finally:
+                    self.scopes = previous_scopes
+                    self.parameter_constraints = previous_parameter_constraints
+                    self.function_depth = previous_function_depth
+                if return_type != UNKNOWN and resolved.get(entry_index) != return_type:
+                    resolved[entry_index] = return_type
+                    changed = True
+
+            # Publish only complete return sets; unresolved expressions keep Unknown.
+            for function_key, (function_name, scope, base_types) in self.function_return_registry.items():
+                entries = [
+                    index for index, (key, _expression, _scopes)
+                    in enumerate(self.pending_return_calls) if key == function_key
+                ]
+                if entries and not all(index in resolved for index in entries):
+                    continue
+                call_types = [resolved[index] for index in entries]
+                inferred = _union((*base_types, *call_types)) if base_types or call_types else UNKNOWN
+                current = scope.get(function_name)
+                if current is not None and current.function_key == function_key and current.return_type != inferred:
+                    scope[function_name] = TypeInfo(
+                        "Function", arity=current.arity, callable_name=current.callable_name,
+                        return_type=inferred, parameter_constraints=current.parameter_constraints,
+                        function_key=function_key,
+                    )
+                    changed = True
+            if not changed:
+                break
+
+        for function_key, (function_name, scope, base_types) in self.function_return_registry.items():
+            current = scope.get(function_name)
+            if current is None or current.function_key != function_key:
+                continue
+            entries = [
+                index for index, (key, _expression, _scopes)
+                in enumerate(self.pending_return_calls) if key == function_key
+            ]
+            if entries and not all(index in resolved for index in entries):
+                inferred = UNKNOWN
+            else:
+                call_types = [resolved[index] for index in entries]
+                inferred = _union((*base_types, *call_types)) if base_types or call_types else current.return_type
+            scope[function_name] = TypeInfo(
+                "Function", arity=current.arity, callable_name=current.callable_name,
+                return_type=inferred, parameter_constraints=current.parameter_constraints,
+                function_key=function_key,
+            )
+    def _propagate_parameter_constraints(self):
+        """Solve known parameter-contract call edges to a bounded fixed point."""
+        if not self.pending_parameter_calls or not self.function_constraint_registry:
+            return
+        limit = max(1, len(self.function_constraint_registry) * 4)
+        for _ in range(limit):
+            changed = False
+            for callee_name, forwarded, caller_constraints, call_scopes in self.pending_parameter_calls:
+                target_key = callee_name if isinstance(callee_name, tuple) else None
+                if target_key is None:
+                    for scope in reversed(call_scopes):
+                        candidate = scope.get(callee_name)
+                        if candidate is not None and candidate.function_key is not None:
+                            target_key = candidate.function_key
+                            break
+                target = self.function_constraint_registry.get(target_key)
+                if target is None:
+                    continue
+                _function_name, parameter_names, target_constraints, _scope = target
+                for index, caller_parameter in forwarded:
+                    if index >= len(parameter_names) or caller_parameter not in caller_constraints:
+                        continue
+                    inherited = target_constraints[parameter_names[index]]
+                    before = len(caller_constraints[caller_parameter])
+                    caller_constraints[caller_parameter].update(inherited)
+                    changed = changed or len(caller_constraints[caller_parameter]) != before
+            if not changed:
+                break
+        # Validate call sites after all forward and recursive contracts converge.
+        for function_key, argument_types, token in self.pending_parameter_validations:
+            target = self.function_constraint_registry.get(function_key)
+            if target is None:
+                continue
+            function_name, parameter_names, constraints, _scope = target
+            for argument_type, parameter_name in zip(argument_types, parameter_names):
+                if argument_type.name == "Parameter":
+                    continue
+                self._validate_parameter_argument(
+                    argument_type, constraints[parameter_name], token, function_name
+                )
+        # Publish the converged contracts back into the function symbols.
+        for function_key, (function_name, parameter_names, constraints, scope) in self.function_constraint_registry.items():
+            current = scope.get(function_name)
+            if current is None or current.name != "Function" or current.function_key != function_key:
+                continue
+            scope[function_name] = TypeInfo(
+                "Function", arity=current.arity, callable_name=current.callable_name,
+                return_type=current.return_type,
+                parameter_constraints=tuple(
+                    frozenset(constraints[name]) for name in parameter_names
+                ),
+                function_key=function_key,
+            )
+
+    def _record_parameter_constraint(self, type_info, constraint):
+        if type_info.name == "Parameter" and self.parameter_constraints:
+            constraints = self.parameter_constraints[-1]
+            if type_info.callable_name in constraints:
+                constraints[type_info.callable_name].add(constraint)
+
+    def _validate_parameter_argument(self, type_info, constraints, token, function_name):
+        checks = {
+            "numeric": type_info.name in ("Unknown", "Parameter") or _is_numeric(type_info),
+            "boolean": type_info in (BOOLEAN, UNKNOWN) or type_info.name == "Parameter",
+            "integer": type_info in (INTEGER, UNKNOWN) or type_info.name == "Parameter",
+            "list": type_info.name in ("Unknown", "Parameter", "List"),
+        }
+        labels = {"numeric": "numeric", "boolean": "boolean", "integer": "Integer", "list": "List"}
+        for constraint in constraints:
+            if not checks[constraint]:
+                self._error(token, f"Function '{function_name}' argument violates inferred {labels[constraint]} parameter constraint.")
+
     def _require_numeric(self, type_info, token, comparison=False):
-        if type_info != UNKNOWN and not _is_numeric(type_info):
+        self._record_parameter_constraint(type_info, "numeric")
+        if type_info not in (UNKNOWN,) and type_info.name != "Parameter" and not _is_numeric(type_info):
             message = (
                 "Comparison operators require numeric operands."
                 if comparison else
@@ -495,18 +785,21 @@ class SemanticAnalyzer:
             self._error(token, message)
 
     def _require_boolean(self, type_info, token):
-        if type_info not in (BOOLEAN, UNKNOWN):
+        self._record_parameter_constraint(type_info, "boolean")
+        if type_info not in (BOOLEAN, UNKNOWN) and type_info.name != "Parameter":
             self._error(
                 token,
                 "Conditions and logical operators require boolean operands.",
             )
 
     def _require_integer(self, type_info, token):
-        if type_info not in (INTEGER, UNKNOWN):
+        self._record_parameter_constraint(type_info, "integer")
+        if type_info not in (INTEGER, UNKNOWN) and type_info.name != "Parameter":
             self._error(token, "List indices must be Integer values.")
 
     def _require_list(self, type_info, token, message):
-        if type_info not in (UNKNOWN,) and type_info.name != "List":
+        self._record_parameter_constraint(type_info, "list")
+        if type_info not in (UNKNOWN,) and type_info.name not in ("List", "Parameter"):
             self._error(token, message)
 
     def _invalidate_list_element_types(self):

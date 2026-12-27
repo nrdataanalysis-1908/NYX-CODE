@@ -109,7 +109,18 @@ class ModuleLoader:
                 module_loader=self,
             )
             module_interpreter.interpret(statements)
-            module = _NyxModule(name, module_interpreter.scopes[0])
+            private_names = {
+                statement.name.lexeme
+                for statement in statements
+                if isinstance(statement, (LetStatement, FunctionStatement))
+                and statement.visibility == "private"
+            }
+            public_members = {
+                member_name: value
+                for member_name, value in module_interpreter.scopes[0].items()
+                if member_name not in private_names
+            }
+            module = _NyxModule(name, public_members)
             self.cache[module_path] = module
             return module
         except (OSError, UnicodeError) as exc:
@@ -214,8 +225,10 @@ class Interpreter:
     def _execute(self, statement):
         if isinstance(statement, ImportStatement):
             name = statement.module.lexeme
-            if name in self.scopes[-1]:
-                self._runtime_error(statement.module, f"Name '{name}' is already declared in this scope.")
+            binding = statement.alias or statement.module
+            binding_name = binding.lexeme
+            if binding_name in self.scopes[-1]:
+                self._runtime_error(binding, f"Name '{binding_name}' is already declared in this scope.")
             if name in self.modules:
                 module = self.modules[name]
             else:
@@ -223,7 +236,7 @@ class Interpreter:
                     module = self.module_loader.load(name, self.source_path, self.output)
                 except RuntimeNyxError as exc:
                     self._runtime_error(statement.module, str(exc))
-            self.scopes[-1][name] = module
+            self.scopes[-1][binding_name] = module
         elif isinstance(statement, LetStatement):
             scope, name = self.scopes[-1], statement.name.lexeme
             if name in scope: self._runtime_error(statement.name, f"Variable '{name}' is already declared in this scope.")

@@ -1,7 +1,7 @@
 import pytest
 
 from nyx import run
-from nyx.errors import RuntimeNyxError, SemanticError
+from nyx.errors import ParseError, RuntimeNyxError, SemanticError
 
 
 def execute(source):
@@ -158,6 +158,149 @@ def test_project_module_unknown_member_is_rejected_at_runtime(tmp_path):
     with pytest.raises(RuntimeNyxError, match="has no public member 'secret'"):
         run(
             "import geometry\nprint(geometry.secret)",
+            output=lambda value: None,
+            source_path=tmp_path / "main.nyx",
+        )
+
+
+def test_explicit_exported_value_and_function_are_public(tmp_path):
+    (tmp_path / "geometry.nyx").write_text(
+        "export let unit = 12\n"
+        "export fn area(side) { return side * side }\n",
+        encoding="utf-8",
+    )
+    output = []
+    run(
+        "import geometry\nprint(geometry.area(5))\nprint(geometry.unit)",
+        output=output.append,
+        source_path=tmp_path / "main.nyx",
+    )
+    assert output == [25, 12]
+
+
+def test_private_members_remain_usable_inside_their_module(tmp_path):
+    (tmp_path / "geometry.nyx").write_text(
+        "private let factor = 3\n"
+        "private fn square(value) { return value * value }\n"
+        "export fn scaled_square(value) { return square(value) * factor }\n",
+        encoding="utf-8",
+    )
+    output = []
+    run(
+        "import geometry\nprint(geometry.scaled_square(4))",
+        output=output.append,
+        source_path=tmp_path / "main.nyx",
+    )
+    assert output == [48]
+
+
+@pytest.mark.parametrize("member", ["factor", "square"])
+def test_private_project_module_members_are_hidden_from_importers(tmp_path, member):
+    (tmp_path / "geometry.nyx").write_text(
+        "private let factor = 3\n"
+        "private fn square(value) { return value * value }\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SemanticError, match=f"has no public member '{member}'"):
+        run(
+            f"import geometry\nprint(geometry.{member})",
+            output=lambda value: None,
+            source_path=tmp_path / "main.nyx",
+        )
+
+
+def test_visibility_modifiers_are_rejected_inside_function_bodies(tmp_path):
+    (tmp_path / "geometry.nyx").write_text(
+        "fn outer() { private let hidden = 1 }\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SemanticError, match="only valid on module-level declarations"):
+        run(
+            "import geometry",
+            output=lambda value: None,
+            source_path=tmp_path / "main.nyx",
+        )
+
+
+def test_visibility_modifiers_cannot_be_combined(tmp_path):
+    (tmp_path / "geometry.nyx").write_text(
+        "export private let hidden = 1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ParseError, match="cannot combine 'export' and 'private'"):
+        run(
+            "import geometry",
+            output=lambda value: None,
+            source_path=tmp_path / "main.nyx",
+        )
+
+
+def test_legacy_project_module_members_remain_public(tmp_path):
+    (tmp_path / "legacy.nyx").write_text(
+        "let value = 7\nfn double(item) { return item * 2 }\n",
+        encoding="utf-8",
+    )
+    output = []
+    run(
+        "import legacy\nprint(legacy.value)\nprint(legacy.double(6))",
+        output=output.append,
+        source_path=tmp_path / "main.nyx",
+    )
+    assert output == [7, 12]
+
+
+
+def test_runtime_module_namespace_excludes_private_members(tmp_path):
+    from nyx.interpreter import ModuleLoader
+
+    (tmp_path / "geometry.nyx").write_text(
+        "private let factor = 3\n"
+        "private fn square(value) { return value * value }\n"
+        "export let unit = 12\n"
+        "export fn scaled_square(value) { return square(value) * factor }\n",
+        encoding="utf-8",
+    )
+
+    module = ModuleLoader().load(
+        "geometry", tmp_path / "main.nyx", output=lambda value: None
+    )
+
+    assert set(module.members) == {"unit", "scaled_square"}
+
+def test_standard_library_module_import_alias():
+    assert execute(
+        "import math as numeric\n"
+        "print(numeric.sqrt(81))\n"
+        "print(numeric.pi)"
+    ) == [9.0, pytest.approx(3.141592653589793)]
+
+
+def test_project_module_import_alias_preserves_module_resolution(tmp_path):
+    (tmp_path / "geometry.nyx").write_text(
+        "export fn area(side) { return side * side }\n",
+        encoding="utf-8",
+    )
+    output = []
+    run(
+        "import geometry as geo\nprint(geo.area(5))",
+        output=output.append,
+        source_path=tmp_path / "main.nyx",
+    )
+    assert output == [25]
+
+
+def test_import_alias_collision_is_rejected_statically():
+    with pytest.raises(SemanticError, match="Name 'geo' is already declared"):
+        execute("let geo = 1\nimport math as geo")
+
+def test_project_module_parameter_constraints_propagate_to_importers(tmp_path):
+    (tmp_path / "geometry.nyx").write_text(
+        "export fn area(side) { return side * side }\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(SemanticError, match="inferred numeric parameter constraint"):
+        run(
+            'import geometry\ngeometry.area("wide")',
             output=lambda value: None,
             source_path=tmp_path / "main.nyx",
         )
