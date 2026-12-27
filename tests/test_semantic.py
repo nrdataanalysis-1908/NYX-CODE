@@ -338,3 +338,13 @@ def test_unreachable_forward_call_return_does_not_defer_or_change_type():
     analyzer = SemanticAnalyzer()
     analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
     assert analyzer.scopes[0]["value"].return_type == INTEGER
+
+
+def test_nested_function_keeps_return_inference_after_outer_unreachable_return():
+    source = 'fn outer() { return 1; fn inner() { return "text" } }'
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    inner_records = [record for record in analyzer.function_return_registry.values() if record[0] == "inner"]
+    assert len(inner_records) == 1
+    assert inner_records[0][2] == (STRING,)
+    assert analyzer.scopes[0]["outer"].return_type == INTEGER
