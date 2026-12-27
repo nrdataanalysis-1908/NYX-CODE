@@ -260,7 +260,13 @@ class SemanticAnalyzer:
                 self.function_return_registry[function_key] = (
                     statement.name.lexeme, self.scopes[-2], base_return_types,
                 )
-                if nested_returns:
+                has_deferred_calls = any(
+                    key == function_key
+                    for key, _expression, _scopes in self.pending_return_calls
+                )
+                if has_deferred_calls:
+                    inferred_return = UNKNOWN
+                elif nested_returns:
                     inferred_return = (
                         _union(base_return_types)
                         if _always_returns(statement.body)
