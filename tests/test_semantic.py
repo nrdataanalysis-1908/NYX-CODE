@@ -396,3 +396,30 @@ def test_for_loop_return_with_fallback_preserves_both_return_types():
     result_type = analyzer.scopes[0]["choose"].return_type
     assert result_type.name == "Union"
     assert result_type.members == frozenset({INTEGER, STRING})
+
+
+def test_conditional_returns_inside_loop_with_fallback_infer_complete_union():
+    source = (
+        'fn choose(flag) { '
+        'while (flag) { if (flag) { return 1 } else { return "loop" } } '
+        'return false }'
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["choose"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER, STRING, BOOLEAN})
+
+
+def test_nested_block_loop_return_with_fallback_matches_runtime():
+    source = (
+        'fn choose(values) { '
+        'for (let item in values) { { return item } } '
+        'return "empty" }'
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["choose"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER, STRING})
+    assert execute(source + '\\nprint(choose([9]))\\nprint(choose([]))') == [9, "empty"]
