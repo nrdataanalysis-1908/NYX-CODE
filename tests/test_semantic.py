@@ -261,7 +261,7 @@ def test_conditional_return_with_unconditional_fallback_infers_union():
 
 def test_conditional_return_with_unresolved_call_does_not_publish_partial_type():
     source = (
-        'fn choose(flag) { if (flag) { return missing() } else { return 1 } }'
+        'fn choose(flag) { if (flag) { return choose(flag) } else { return 1 } }'
     )
     analyzer = SemanticAnalyzer()
     analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
