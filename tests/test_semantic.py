@@ -267,3 +267,27 @@ def test_conditional_return_with_unresolved_call_does_not_publish_partial_type()
     analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
     assert analyzer.scopes[0]["choose"].return_type.name == "Unknown"
 
+def test_multiple_conditional_forward_call_returns_keep_distinct_types():
+    source = (
+        "fn choose(flag) { "
+        "if (flag) { return number_value() } "
+        "else { return text_value() } }\n"
+        "fn number_value() { return 7 }\n"
+        'fn text_value() { return "seven" }'
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["choose"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER, STRING})
+
+
+def test_forward_call_inside_compound_return_expression_is_inferred():
+    source = (
+        "fn calculate() { return base_value() + 1 }\n"
+        "fn base_value() { return 41 }"
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["calculate"].return_type == INTEGER
+    assert execute(source + "\nprint(calculate())") == [42]
