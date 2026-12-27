@@ -332,7 +332,7 @@ def test_unreachable_return_after_exhaustive_conditional_is_ignored():
 
 def test_unreachable_forward_call_return_does_not_defer_or_change_type():
     source = (
-        'fn value() { return 1; return later() }\\n'
+        'fn value() { return 1; return later() } '
         'fn later() { return "unreachable" }'
     )
     analyzer = SemanticAnalyzer()
