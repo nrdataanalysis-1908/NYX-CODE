@@ -170,6 +170,7 @@ class SemanticAnalyzer:
         self.function_key_stack = []
         self.function_return_registry = {}
         self.pending_return_calls = []
+        self.collect_return_types = True
         self.pending_names = []
         self.block_depth = 0
         self.parameter_constraints = []
@@ -313,14 +314,15 @@ class SemanticAnalyzer:
                 self._error(statement.keyword, "Return statement used outside a function.")
             if _contains_call(statement.value) and self.function_key_stack:
                 return_type = self._infer(statement.value)
-                if return_type != UNKNOWN and self.return_types:
-                    self.return_types[-1].append(return_type)
-                self.pending_return_calls.append((
-                    self.function_key_stack[-1], statement.value, tuple(self.scopes),
-                ))
+                if self.collect_return_types:
+                    if return_type != UNKNOWN and self.return_types:
+                        self.return_types[-1].append(return_type)
+                    self.pending_return_calls.append((
+                        self.function_key_stack[-1], statement.value, tuple(self.scopes),
+                    ))
             else:
                 return_type = self._infer(statement.value) if statement.value is not None else NULL
-                if self.return_types:
+                if self.collect_return_types and self.return_types:
                     self.return_types[-1].append(return_type)
         elif isinstance(statement, AssignStatement):
             self._assign(statement.name, self._infer(statement.value))
@@ -338,10 +340,16 @@ class SemanticAnalyzer:
         elif isinstance(statement, BlockStatement):
             self.scopes.append({})
             self.block_depth += 1
+            previous_collection = self.collect_return_types
+            reachable = True
             try:
                 for child in statement.statements:
+                    self.collect_return_types = previous_collection and reachable
                     self._statement(child)
+                    if reachable and _always_returns(child):
+                        reachable = False
             finally:
+                self.collect_return_types = previous_collection
                 self.block_depth -= 1
                 self.scopes.pop()
         elif isinstance(statement, IfStatement):
