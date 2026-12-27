@@ -90,6 +90,25 @@ def _contains_float(type_info):
     return type_info.name == "Union" and FLOAT in type_info.members
 
 
+def _contains_call(expression):
+    """Whether an expression contains a call whose return type may be deferred."""
+    if isinstance(expression, Call):
+        return True
+    if isinstance(expression, Grouping):
+        return _contains_call(expression.expression)
+    if isinstance(expression, Unary):
+        return _contains_call(expression.right)
+    if isinstance(expression, Binary):
+        return _contains_call(expression.left) or _contains_call(expression.right)
+    if isinstance(expression, ListLiteral):
+        return any(_contains_call(item) for item in expression.elements)
+    if isinstance(expression, Index):
+        return _contains_call(expression.object) or _contains_call(expression.index)
+    if isinstance(expression, MemberAccess):
+        return _contains_call(expression.object)
+    return False
+
+
 def _always_returns(statement):
     """Whether every execution path through a statement returns a value."""
     if isinstance(statement, ReturnStatement):
@@ -292,7 +311,7 @@ class SemanticAnalyzer:
         elif isinstance(statement, ReturnStatement):
             if not self.function_depth:
                 self._error(statement.keyword, "Return statement used outside a function.")
-            if isinstance(statement.value, Call) and self.function_key_stack:
+            if _contains_call(statement.value) and self.function_key_stack:
                 return_type = self._infer(statement.value)
                 if return_type != UNKNOWN and self.return_types:
                     self.return_types[-1].append(return_type)
@@ -609,14 +628,14 @@ class SemanticAnalyzer:
             self.loading_modules.discard(cache_key)
 
     def _propagate_function_return_types(self):
-        """Resolve direct function-call returns after declarations are known."""
+        """Resolve deferred call-containing return expressions after declarations."""
         if not self.pending_return_calls:
             return
         resolved = {}
         limit = max(1, len(self.function_return_registry) * 4)
         for _ in range(limit):
             changed = False
-            for function_key, expression, scopes in self.pending_return_calls:
+            for entry_index, (_function_key, expression, scopes) in enumerate(self.pending_return_calls):
                 previous_scopes = self.scopes
                 previous_parameter_constraints = self.parameter_constraints
                 previous_function_depth = self.function_depth
@@ -629,54 +648,49 @@ class SemanticAnalyzer:
                     self.scopes = previous_scopes
                     self.parameter_constraints = previous_parameter_constraints
                     self.function_depth = previous_function_depth
-                if return_type == UNKNOWN:
-                    continue
-                if resolved.get(function_key) != return_type:
-                    resolved[function_key] = return_type
+                if return_type != UNKNOWN and resolved.get(entry_index) != return_type:
+                    resolved[entry_index] = return_type
                     changed = True
-            # Publish only complete return sets. An unresolved branch must keep
-            # the whole function Unknown rather than leaking a partial union.
+
+            # Publish only complete return sets; unresolved expressions keep Unknown.
             for function_key, (function_name, scope, base_types) in self.function_return_registry.items():
                 entries = [
-                    key for key, _expression, _scopes in self.pending_return_calls
-                    if key == function_key
+                    index for index, (key, _expression, _scopes)
+                    in enumerate(self.pending_return_calls) if key == function_key
                 ]
-                if entries and not all(key in resolved for key in entries):
+                if entries and not all(index in resolved for index in entries):
                     continue
-                call_types = [resolved[key] for key in entries]
+                call_types = [resolved[index] for index in entries]
                 inferred = _union((*base_types, *call_types)) if base_types or call_types else UNKNOWN
                 current = scope.get(function_name)
                 if current is not None and current.function_key == function_key and current.return_type != inferred:
                     scope[function_name] = TypeInfo(
-                        "Function", arity=current.arity,
-                        callable_name=current.callable_name,
-                        return_type=inferred,
-                        parameter_constraints=current.parameter_constraints,
+                        "Function", arity=current.arity, callable_name=current.callable_name,
+                        return_type=inferred, parameter_constraints=current.parameter_constraints,
                         function_key=function_key,
                     )
                     changed = True
             if not changed:
                 break
+
         for function_key, (function_name, scope, base_types) in self.function_return_registry.items():
             current = scope.get(function_name)
             if current is None or current.function_key != function_key:
                 continue
             entries = [
-                key for key, _expression, _scopes in self.pending_return_calls
-                if key == function_key
+                index for index, (key, _expression, _scopes)
+                in enumerate(self.pending_return_calls) if key == function_key
             ]
-            if entries and not all(key in resolved for key in entries):
+            if entries and not all(index in resolved for index in entries):
                 inferred = UNKNOWN
             else:
-                call_types = [resolved[key] for key in entries]
+                call_types = [resolved[index] for index in entries]
                 inferred = _union((*base_types, *call_types)) if base_types or call_types else current.return_type
             scope[function_name] = TypeInfo(
                 "Function", arity=current.arity, callable_name=current.callable_name,
-                return_type=inferred,
-                parameter_constraints=current.parameter_constraints,
+                return_type=inferred, parameter_constraints=current.parameter_constraints,
                 function_key=function_key,
             )
-
     def _propagate_parameter_constraints(self):
         """Solve known parameter-contract call edges to a bounded fixed point."""
         if not self.pending_parameter_calls or not self.function_constraint_registry:
