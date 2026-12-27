@@ -378,3 +378,21 @@ def test_conditional_return_inside_nested_block_does_not_hide_fallback():
     result_type = analyzer.scopes[0]["choose"].return_type
     assert result_type.name == "Union"
     assert result_type.members == frozenset({INTEGER, STRING})
+
+
+def test_loop_return_with_unconditional_fallback_infers_union():
+    source = 'fn choose(flag) { while (flag) { return 1 } return "fallback" }'
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["choose"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER, STRING})
+
+
+def test_for_loop_return_with_fallback_preserves_both_return_types():
+    source = 'fn choose() { for (let item in [1]) { return item } return "empty" }'
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["choose"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER, STRING})
