@@ -291,3 +291,23 @@ def test_forward_call_inside_compound_return_expression_is_inferred():
     analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
     assert analyzer.scopes[0]["calculate"].return_type == INTEGER
     assert execute(source + "\nprint(calculate())") == [42]
+
+def test_nested_conditional_returns_infer_union_when_every_path_returns():
+    source = (
+        "fn classify(first, second) { "
+        "if (first) { "
+        "if (second) { return 1 } else { return 2 } "
+        "} else { return 3 } }"
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["classify"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER})
+
+
+def test_return_inside_loop_does_not_guarantee_function_return_type():
+    source = 'fn maybe(values) { for item in values { return item } }'
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["maybe"].return_type.name == "Unknown"
