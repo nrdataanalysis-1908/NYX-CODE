@@ -221,3 +221,49 @@ def test_chained_forward_function_return_types_converge():
     analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
     assert analyzer.scopes[0]["first"].return_type == INTEGER
     assert execute(source) == [42]
+
+
+def test_conditional_function_return_infers_same_type_when_all_branches_return():
+    source = (
+        'fn choose(flag) { if (flag) { return "yes" } else { return "no" } }'
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["choose"].return_type == STRING
+
+
+def test_conditional_function_return_infers_union_when_all_branches_return():
+    source = (
+        'fn choose(flag) { if (flag) { return 1 } else { return "one" } }'
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["choose"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER, STRING})
+
+
+def test_conditional_return_without_complete_fallback_remains_unknown():
+    source = 'fn maybe(flag) { if (flag) { return 1 } }'
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["maybe"].return_type.name == "Unknown"
+
+
+def test_conditional_return_with_unconditional_fallback_infers_union():
+    source = 'fn choose(flag) { if (flag) { return 1 } return "one" }'
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    result_type = analyzer.scopes[0]["choose"].return_type
+    assert result_type.name == "Union"
+    assert result_type.members == frozenset({INTEGER, STRING})
+
+
+def test_conditional_return_with_unresolved_call_does_not_publish_partial_type():
+    source = (
+        'fn choose(flag) { if (flag) { return missing() } else { return 1 } }'
+    )
+    analyzer = SemanticAnalyzer()
+    analyzer.analyze(Parser(Lexer(source).scan_tokens()).parse())
+    assert analyzer.scopes[0]["choose"].return_type.name == "Unknown"
+
